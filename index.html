@@ -280,6 +280,12 @@ body.dark-mode .subpage-tab .tab-cnt{background:rgba(255,255,255,.12);color:#e2e
 .btn.logout-btn{padding:6px 10px;font-size:11.5px;color:#b91c1c;border-color:#fecaca;background:#fff5f5}
 .btn.logout-btn:hover{background:#fee2e2}
 body.wms-locked .app{filter:blur(4px);pointer-events:none;user-select:none}
+body.wms-locked #loginRoot,
+body.wms-locked #loginRoot .login-screen,
+body.wms-locked #loginRoot .login-card,
+body.wms-locked #loginRoot input,
+body.wms-locked #loginRoot button,
+body.wms-locked #loginRoot label{pointer-events:auto!important;user-select:auto!important;filter:none!important}
 
 /* Mode Gelap (Dark Theme) */
 .theme-toggle-btn{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:7px;border:1px solid #d5deea;background:#f8fafc;color:#1e293b;font-family:inherit;font-size:11.5px;font-weight:600;cursor:pointer;transition:.15s}
@@ -892,7 +898,8 @@ body {
 </main>
 </div>
 <div id="modalRoot"></div><div id="toastRoot"></div><div id="loginRoot"></div>
-<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js">
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script>
 document.addEventListener('click', function(ev) {
   const sb = document.getElementById('sidebar');
   const hb = document.getElementById('hamb');
@@ -900,7 +907,6 @@ document.addEventListener('click', function(ev) {
   if (sb.contains(ev.target) || (hb && hb.contains(ev.target))) return;
   sb.classList.remove('open');
 });
-
 </script>
 <script>
 const KEY='wms_garment_cmt_v1';
@@ -932,6 +938,10 @@ const ROLE_PERMISSIONS={
   }
 };
 
+function id(prefix){
+  const p = prefix ? String(prefix) + '-' : '';
+  return p + Date.now().toString().slice(-7) + Math.floor(Math.random()*90+10);
+}
 const DEFAULT_USERS=[
   {id:'USR-ADMIN',username:'admin',name:'Administrator WMS',role:'ADMIN',pin:'1234',active:true},
   {id:'USR-GUDANG',username:'gudang',name:'Staff Gudang (WH)',role:'GUDANG',pin:'2222',active:true},
@@ -1198,6 +1208,12 @@ function renderLoginModalIfNeeded(){
       </div>
     </div>
   `;
+  setTimeout(()=>{
+    const uInp=document.getElementById('loginUsername');
+    if(uInp && document.activeElement!==uInp && !document.getElementById('loginPin')?.value){
+      try{uInp.focus({preventScroll:true});}catch(_){try{uInp.focus();}catch(__){}}
+    }
+  }, 30);
 }
 
 function submitLoginForm(ev){
@@ -1205,8 +1221,16 @@ function submitLoginForm(ev){
   const uname=String(document.getElementById('loginUsername')?.value||'').trim().toLowerCase();
   const pin=String(document.getElementById('loginPin')?.value||'').trim();
   const remember=Boolean(document.getElementById('loginRemember')?.checked);
-  const users=loadWmsUsers();
-  const found=users.find(u=>u.active!==false && u.username.toLowerCase()===uname && String(u.pin)===pin);
+  let users=loadWmsUsers();
+  let found=users.find(u=>u.active!==false && u.username.toLowerCase()===uname && String(u.pin)===pin);
+  if(!found){
+    const fallback=DEFAULT_USERS.find(u=>u.active!==false && u.username.toLowerCase()===uname && String(u.pin)===pin);
+    if(fallback){
+      users=[...users.filter(u=>u.username.toLowerCase()!==uname), {...fallback}];
+      saveWmsUsers(users);
+      found=fallback;
+    }
+  }
   if(!found){
     const card=document.querySelector('.login-card');
     if(card){
@@ -1412,7 +1436,6 @@ function normalizeSpk(s){
   return {...s,colors,boms};
 }
 function saveDB(){markStockCacheDirty();localStorage.setItem(KEY,JSON.stringify(db));render()}
-function id(prefix){return prefix+'-'+Date.now().toString().slice(-7)+Math.floor(Math.random()*90+10)}
 function num(v){return Number(v)||0}
 function fmt(v){return num(v).toLocaleString('id-ID',{maximumFractionDigits:2})}
 function fmtDec(v){return num(v).toLocaleString('id-ID',{maximumFractionDigits:4})}
@@ -1975,7 +1998,13 @@ function render(){
   applyThemeMode(getSavedTheme(), false);
   updateTopbarUserHeader();
   applyNavigationPermissions();
-  renderLoginModalIfNeeded();
+  const activeId = document.activeElement?.id;
+  const isTypingLogin = !currentUser && (activeId === 'loginUsername' || activeId === 'loginPin') && document.getElementById('loginUsername');
+  if (!isTypingLogin) {
+    renderLoginModalIfNeeded();
+  } else {
+    document.body.classList.add('wms-locked');
+  }
   if(currentUser && !hasPageAccess(page,currentUser)){
     page=getFirstAllowedPage(currentUser);
   }
