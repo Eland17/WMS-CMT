@@ -280,12 +280,6 @@ body.dark-mode .subpage-tab .tab-cnt{background:rgba(255,255,255,.12);color:#e2e
 .btn.logout-btn{padding:6px 10px;font-size:11.5px;color:#b91c1c;border-color:#fecaca;background:#fff5f5}
 .btn.logout-btn:hover{background:#fee2e2}
 body.wms-locked .app{filter:blur(4px);pointer-events:none;user-select:none}
-body.wms-locked #loginRoot,
-body.wms-locked #loginRoot .login-screen,
-body.wms-locked #loginRoot .login-card,
-body.wms-locked #loginRoot input,
-body.wms-locked #loginRoot button,
-body.wms-locked #loginRoot label{pointer-events:auto!important;user-select:auto!important;filter:none!important}
 
 /* Mode Gelap (Dark Theme) */
 .theme-toggle-btn{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:7px;border:1px solid #d5deea;background:#f8fafc;color:#1e293b;font-family:inherit;font-size:11.5px;font-weight:600;cursor:pointer;transition:.15s}
@@ -898,8 +892,7 @@ body {
 </main>
 </div>
 <div id="modalRoot"></div><div id="toastRoot"></div><div id="loginRoot"></div>
-<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-<script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js">
 document.addEventListener('click', function(ev) {
   const sb = document.getElementById('sidebar');
   const hb = document.getElementById('hamb');
@@ -907,6 +900,7 @@ document.addEventListener('click', function(ev) {
   if (sb.contains(ev.target) || (hb && hb.contains(ev.target))) return;
   sb.classList.remove('open');
 });
+
 </script>
 <script>
 const KEY='wms_garment_cmt_v1';
@@ -938,10 +932,6 @@ const ROLE_PERMISSIONS={
   }
 };
 
-function id(prefix){
-  const p = prefix ? String(prefix) + '-' : '';
-  return p + Date.now().toString().slice(-7) + Math.floor(Math.random()*90+10);
-}
 const DEFAULT_USERS=[
   {id:'USR-ADMIN',username:'admin',name:'Administrator WMS',role:'ADMIN',pin:'1234',active:true},
   {id:'USR-GUDANG',username:'gudang',name:'Staff Gudang (WH)',role:'GUDANG',pin:'2222',active:true},
@@ -950,40 +940,18 @@ const DEFAULT_USERS=[
 ];
 
 function loadWmsUsers(){
+  // Daftar akun resmi dimuat dari Firebase Authentication + Firestore.
+  // localStorage tidak lagi menjadi sumber autentikasi lintas perangkat.
   try{
-    const raw=JSON.parse(localStorage.getItem(USERS_KEY)||'null');
-    if(Array.isArray(raw) && raw.length){
-      return raw.map(u=>({
-        id:u.id||id('USR'),
-        username:String(u.username||'').trim().toLowerCase(),
-        name:String(u.name||u.username||'User').trim()==='Staff Cutting & PPIC'?'Cutting':String(u.name||u.username||'User').trim(),
-        role:ROLE_PERMISSIONS[u.role]?u.role:'VIEWER',
-        pin:String(u.pin||'').trim(),
-        active:u.active!==false
-      })).filter(u=>u.username && u.pin);
-    }
-  }catch(_){}
-  localStorage.setItem(USERS_KEY,JSON.stringify(DEFAULT_USERS));
-  return DEFAULT_USERS.map(u=>({...u}));
+    const raw=JSON.parse(localStorage.getItem(USERS_KEY)||'[]');
+    return Array.isArray(raw)?raw:[];
+  }catch(_){return [];}
 }
-
 function saveWmsUsers(list){
+  // Cache tampilan saja; bukan sumber validasi login.
   localStorage.setItem(USERS_KEY,JSON.stringify(list));
 }
-
-function getCurrentSession(){
-  try{
-    const s=JSON.parse(sessionStorage.getItem(SESSION_KEY)||localStorage.getItem(SESSION_KEY)||'null');
-    if(!s || !s.username) return null;
-    const users=loadWmsUsers();
-    const matched=users.find(u=>u.active!==false && u.username.toLowerCase()===String(s.username).toLowerCase() && ROLE_PERMISSIONS[u.role]);
-    if(!matched) return null;
-    return {id:matched.id,username:matched.username,name:matched.name,role:matched.role,loginAt:s.loginAt||new Date().toISOString()};
-  }catch(_){
-    return null;
-  }
-}
-
+function getCurrentSession(){ return null; }
 function setCurrentSession(userObj, remember=true){
   const sess={id:userObj.id,username:userObj.username,name:userObj.name,role:userObj.role,loginAt:new Date().toISOString()};
   sessionStorage.setItem(SESSION_KEY,JSON.stringify(sess));
@@ -1080,7 +1048,7 @@ function renderLoginModalIfNeeded(){
                 <input id="loginUsername" required autocomplete="username" placeholder="Username">
               </div>
               <div class="login-input-wrap">
-                <input id="loginPin" type="password" required autocomplete="current-password" placeholder="PIN / Password">
+                <input id="loginPin" type="password" required autocomplete="current-password" placeholder="Password Firebase">
                 <button type="button" class="login-eye-btn" title="Tampilkan / sembunyikan password" onclick="toggleLoginPasswordVisibility()">
                   <svg id="loginEyeOff" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/>
@@ -1208,174 +1176,106 @@ function renderLoginModalIfNeeded(){
       </div>
     </div>
   `;
-  setTimeout(()=>{
-    const uInp=document.getElementById('loginUsername');
-    if(uInp && document.activeElement!==uInp && !document.getElementById('loginPin')?.value){
-      try{uInp.focus({preventScroll:true});}catch(_){try{uInp.focus();}catch(__){}}
-    }
-  }, 30);
 }
 
-function submitLoginForm(ev){
+async function submitLoginForm(ev){
   ev.preventDefault();
   const uname=String(document.getElementById('loginUsername')?.value||'').trim().toLowerCase();
   const pin=String(document.getElementById('loginPin')?.value||'').trim();
   const remember=Boolean(document.getElementById('loginRemember')?.checked);
-  let users=loadWmsUsers();
-  let found=users.find(u=>u.active!==false && u.username.toLowerCase()===uname && String(u.pin)===pin);
-  if(!found){
-    const fallback=DEFAULT_USERS.find(u=>u.active!==false && u.username.toLowerCase()===uname && String(u.pin)===pin);
-    if(fallback){
-      users=[...users.filter(u=>u.username.toLowerCase()!==uname), {...fallback}];
-      saveWmsUsers(users);
-      found=fallback;
-    }
-  }
-  if(!found){
+  if(!uname || !pin) return toast('Username dan password wajib diisi');
+  if(!window.wmsAuthLogin) return toast('Layanan login Firebase belum siap. Muat ulang halaman.');
+  try{
+    const user=await window.wmsAuthLogin(uname,pin);
+    if(!user || user.active===false) throw new Error('Akun tidak aktif');
+    currentUser={id:user.id,uid:user.uid,username:user.username,name:user.name,role:user.role,loginAt:new Date().toISOString()};
+    setCurrentSession(currentUser,remember);
+    page=getFirstAllowedPage(currentUser);
+    renderLoginModalIfNeeded(); updateTopbarUserHeader(); applyNavigationPermissions(); render();
+    toast(`Selamat datang, ${user.name} (${ROLE_PERMISSIONS[user.role]?.label||user.role})`);
+  }catch(err){
+    console.error('WMS login error:',err);
     const card=document.querySelector('.login-card');
-    if(card){
-      card.classList.remove('shake');
-      void card.offsetWidth;
-      card.classList.add('shake');
-    }
-    return toast('Username atau PIN/Password salah atau akun tidak aktif');
+    if(card){card.classList.remove('shake');void card.offsetWidth;card.classList.add('shake');}
+    const code=err?.code||'';
+    const msg=code==='auth/invalid-credential' || code==='auth/wrong-password' || code==='auth/user-not-found'
+      ? 'Username atau password salah.'
+      : code==='auth/unauthorized-domain' ? 'Domain GitHub Pages belum diizinkan di Firebase Authentication.'
+      : (err?.message||'Login gagal. Periksa koneksi dan konfigurasi Firebase.');
+    toast(msg);
   }
-  currentUser={id:found.id,username:found.username,name:found.name,role:found.role,loginAt:new Date().toISOString()};
-  setCurrentSession(currentUser, remember);
-  page=getFirstAllowedPage(currentUser);
-  renderLoginModalIfNeeded();
-  updateTopbarUserHeader();
-  applyNavigationPermissions();
-  render();
-  toast(`Selamat datang, ${found.name} (${ROLE_PERMISSIONS[found.role]?.label||found.role})`);
 }
-
+function wmsApplyAuthLogout(){
+  currentUser=null; sessionStorage.removeItem(SESSION_KEY); localStorage.removeItem(SESSION_KEY);
+  updateTopbarUserHeader(); renderLoginModalIfNeeded(); render();
+}
 function logoutWmsUser(){
-  currentUser=null;
-  sessionStorage.removeItem(SESSION_KEY);
-  localStorage.removeItem(SESSION_KEY);
-  updateTopbarUserHeader();
-  renderLoginModalIfNeeded();
-  toast('Anda telah keluar dari sesi WMS');
+  if(window.wmsAuthLogout) window.wmsAuthLogout().catch(console.error);
+  wmsApplyAuthLogout();
 }
 
 function openAddWmsUserModal(){
   openEditWmsUserModal('');
 }
 
-function openEditWmsUserModal(userId=''){
+async function openEditWmsUserModal(userId=''){
   if(currentUser?.role!=='ADMIN') return toast('Hanya Admin yang dapat menambah atau mengedit user');
   const list=loadWmsUsers();
   const existing=userId ? list.find(u=>u.id===userId) : null;
-  if(userId && !existing) return toast('Data user tidak ditemukan');
-
-  const curName=existing?.name||'';
-  const curUsername=existing?.username||'';
-  const curRole=existing?.role||'VIEWER';
-  const curPin=existing?.pin||'';
+  if(userId && !existing) return toast('Data user tidak ditemukan atau daftar belum dimuat ulang');
+  const curName=existing?.name||'', curUsername=existing?.username||'', curRole=existing?.role||'VIEWER';
   const curActive=existing ? existing.active!==false : true;
-
-  const body=`
-    <div class="form-grid">
-      <div class="field"><label>Nama Lengkap *</label><input id="euName" value="${esc(curName)}" placeholder="Contoh: Budi Gudang"></div>
-      <div class="field"><label>Username *</label><input id="euUsername" value="${esc(curUsername)}" placeholder="Contoh: budi_wh"></div>
-      <div class="field"><label>Role / Hak Akses *</label>
-        <select id="euRole">
-          ${Object.entries(ROLE_PERMISSIONS).map(([k,v])=>`<option value="${k}" ${curRole===k?'selected':''}>${esc(v.label)} — ${esc(v.desc)}</option>`).join('')}
-        </select>
-      </div>
-      <div class="field"><label>PIN / Password *</label><input id="euPin" type="text" value="${esc(curPin)}" placeholder="Minimal 4 karakter (mis. 5555)"></div>
-      <div class="field wide"><label>Status Akun</label>
-        <select id="euActive" ${existing && existing.username===currentUser.username ? 'disabled' : ''}>
-          <option value="true" ${curActive?'selected':''}>AKTIF</option>
-          <option value="false" ${!curActive?'selected':''}>NONAKTIF</option>
-        </select>
-        ${existing && existing.username===currentUser.username ? '<small class="muted">Akun yang sedang login tidak dapat dinonaktifkan.</small>' : ''}
-      </div>
-    </div>
-  `;
-  openModal(existing?'Edit User & Hak Akses':'Tambah User Baru',body,existing?'Simpan Perubahan':'Simpan User',()=>{
+  const body=`<div class="form-grid">
+    <div class="field"><label>Nama Lengkap *</label><input id="euName" value="${esc(curName)}" placeholder="Nama user"></div>
+    <div class="field"><label>Username *</label><input id="euUsername" value="${esc(curUsername)}" ${existing?'disabled':''} placeholder="contoh: budi_wh"></div>
+    <div class="field"><label>Role / Hak Akses *</label><select id="euRole">${Object.entries(ROLE_PERMISSIONS).map(([k,v])=>`<option value="${k}" ${curRole===k?'selected':''}>${esc(v.label)} — ${esc(v.desc)}</option>`).join('')}</select></div>
+    ${existing?'':`<div class="field"><label>Password baru * (minimal 6 karakter)</label><input id="euPin" type="password" autocomplete="new-password" placeholder="Minimal 6 karakter"></div>`}
+    <div class="field wide"><label>Status Akun</label><select id="euActive" ${existing && existing.username===currentUser.username?'disabled':''}><option value="true" ${curActive?'selected':''}>AKTIF</option><option value="false" ${!curActive?'selected':''}>NONAKTIF</option></select></div>
+    ${existing?'<div class="field wide"><small class="muted">Username tidak dapat diubah di sini. Password diubah oleh pemilik akun melalui proses reset Firebase Authentication.</small></div>':''}
+  </div>`;
+  openModal(existing?'Edit User & Hak Akses':'Tambah User Baru',body,existing?'Simpan Perubahan':'Buat Akun Firebase',async()=>{
     const name=String(document.getElementById('euName')?.value||'').trim();
-    const username=String(document.getElementById('euUsername')?.value||'').trim().toLowerCase().replace(/\s+/g,'');
+    const username=String(document.getElementById('euUsername')?.value||'').trim().toLowerCase().replace(/[^a-z0-9._-]/g,'');
     const role=String(document.getElementById('euRole')?.value||'VIEWER');
-    const pin=String(document.getElementById('euPin')?.value||'').trim();
-    const activeSel=document.getElementById('euActive');
-    const active=existing && existing.username===currentUser.username ? true : (activeSel ? activeSel.value==='true' : curActive);
-
-    if(!name || !username || !pin) return toast('Nama, username, dan PIN/password wajib diisi');
-    if(pin.length<4) return toast('PIN/password minimal 4 karakter');
-
-    const updatedList=loadWmsUsers();
-    if(updatedList.some(u=>u.username.toLowerCase()===username && u.id!==(existing?.id||''))){
-      return toast('Username sudah digunakan');
-    }
-
-    const nextRole=ROLE_PERMISSIONS[role]?role:'VIEWER';
-    if(existing){
-      const prevUsername=existing.username;
-      const idx=updatedList.findIndex(u=>u.id===existing.id);
-      if(idx!==-1){
-        updatedList[idx]={...updatedList[idx],name,username,role:nextRole,pin,active};
+    const password=String(document.getElementById('euPin')?.value||'');
+    const active=existing && existing.username===currentUser.username ? true : document.getElementById('euActive')?.value==='true';
+    if(!name || !username) return toast('Nama dan username wajib diisi');
+    if(!ROLE_PERMISSIONS[role]) return toast('Role tidak valid');
+    try{
+      if(existing){
+        await window.wmsAuthUpdateUser(existing.uid,{name,role,active});
+        const idx=list.findIndex(u=>u.uid===existing.uid); if(idx>=0) list[idx]={...list[idx],name,role,active};
+        saveWmsUsers(list);
+        if(currentUser.uid===existing.uid){currentUser={...currentUser,name,role};setCurrentSession(currentUser,true);if(!hasPageAccess(page,currentUser))page=getFirstAllowedPage(currentUser);}
+      }else{
+        if(password.length<6) return toast('Password Firebase minimal 6 karakter');
+        await window.wmsAuthCreateUser({name,username,role,active,password});
       }
-      saveWmsUsers(updatedList);
-      if(currentUser.username===prevUsername){
-        const remember=Boolean(localStorage.getItem(SESSION_KEY));
-        currentUser={...currentUser,username,name,role:nextRole};
-        setCurrentSession(currentUser,remember);
-        if(!hasPageAccess(page,currentUser)) page=getFirstAllowedPage(currentUser);
-      }
-      closeModal();
-      render();
-      toast(`Data user ${name} (${ROLE_PERMISSIONS[nextRole]?.label||nextRole}) berhasil diperbarui`);
-    }else{
-      updatedList.push({id:id('USR'),username,name,role:nextRole,pin,active});
-      saveWmsUsers(updatedList);
-      closeModal();
-      render();
-      toast(`User ${name} (${ROLE_PERMISSIONS[nextRole]?.label||nextRole}) berhasil ditambahkan`);
-    }
+      closeModal(); await refreshWmsUserList(); render(); toast(existing?'Data user berhasil diperbarui':'Akun user berhasil dibuat');
+    }catch(err){console.error(err);toast(err?.code==='auth/email-already-in-use'?'Username sudah digunakan.':(err?.message||'Gagal menyimpan user'));}
   });
 }
-
-function toggleWmsUserActive(userId){
+async function refreshWmsUserList(){
+  if(window.wmsAuthListUsers){const list=await window.wmsAuthListUsers();saveWmsUsers(list);return list;} return loadWmsUsers();
+}
+async function toggleWmsUserActive(userId){
   if(currentUser?.role!=='ADMIN') return toast('Hanya Admin yang dapat mengubah status user');
-  const list=loadWmsUsers();
-  const target=list.find(u=>u.id===userId);
-  if(!target) return;
-  if(target.username===currentUser.username) return toast('Tidak dapat menonaktifkan akun yang sedang login');
-  target.active=target.active===false?true:false;
-  saveWmsUsers(list);
-  render();
-  toast(`Status user ${target.name} diperbarui`);
+  const target=loadWmsUsers().find(u=>u.id===userId||u.uid===userId); if(!target)return;
+  if(target.uid===currentUser.uid)return toast('Tidak dapat menonaktifkan akun yang sedang login');
+  try{await window.wmsAuthUpdateUser(target.uid,{active:target.active===false});await refreshWmsUserList();render();toast('Status user diperbarui');}catch(e){toast(e.message||'Gagal mengubah status user');}
 }
-
-function changeWmsUserRole(userId,newRole){
-  if(currentUser?.role!=='ADMIN') return toast('Hanya Admin yang dapat mengubah role user');
-  if(!ROLE_PERMISSIONS[newRole]) return;
-  const list=loadWmsUsers();
-  const target=list.find(u=>u.id===userId);
-  if(!target) return;
-  target.role=newRole;
-  saveWmsUsers(list);
-  if(currentUser.username===target.username){
-    currentUser={...currentUser,role:newRole};
-    setCurrentSession(currentUser,true);
-    if(!hasPageAccess(page,currentUser)) page=getFirstAllowedPage(currentUser);
-  }
-  render();
-  toast(`Role ${target.name} diubah menjadi ${ROLE_PERMISSIONS[newRole].label}`);
+async function changeWmsUserRole(userId,newRole){
+  if(currentUser?.role!=='ADMIN')return toast('Hanya Admin yang dapat mengubah role user');
+  if(!ROLE_PERMISSIONS[newRole])return;
+  const target=loadWmsUsers().find(u=>u.id===userId||u.uid===userId);if(!target)return;
+  try{await window.wmsAuthUpdateUser(target.uid,{role:newRole});await refreshWmsUserList();if(currentUser.uid===target.uid){currentUser={...currentUser,role:newRole};setCurrentSession(currentUser,true);if(!hasPageAccess(page,currentUser))page=getFirstAllowedPage(currentUser);}render();toast('Role user berhasil diperbarui');}catch(e){toast(e.message||'Gagal mengubah role');}
 }
-
-function deleteWmsUser(userId){
-  if(currentUser?.role!=='ADMIN') return toast('Hanya Admin yang dapat menghapus user');
-  const list=loadWmsUsers();
-  const target=list.find(u=>u.id===userId);
-  if(!target) return;
-  if(target.username===currentUser.username) return toast('Tidak dapat menghapus akun yang sedang login');
-  if(confirm(`Hapus user "${target.name}" (@${target.username})?`)){
-    saveWmsUsers(list.filter(u=>u.id!==userId));
-    render();
-    toast('User dihapus');
+async function deleteWmsUser(userId){
+  if(currentUser?.role!=='ADMIN')return toast('Hanya Admin yang dapat menghapus user');
+  const target=loadWmsUsers().find(u=>u.id===userId||u.uid===userId);if(!target)return;
+  if(target.uid===currentUser.uid)return toast('Tidak dapat menghapus akun yang sedang login');
+  if(confirm(`Nonaktifkan akses akun "${target.name}" (@${target.username})?`)){
+    try{await window.wmsAuthUpdateUser(target.uid,{active:false});await refreshWmsUserList();render();toast('Akses user dinonaktifkan');}catch(e){toast(e.message||'Gagal menonaktifkan user');}
   }
 }
 
@@ -1388,7 +1288,7 @@ const blank=()=>({
   spks:[],
   cuttingRequests:[]
 });
-let currentUser=getCurrentSession();
+let currentUser=null;
 let db=loadDB(),page=currentUser?getFirstAllowedPage(currentUser):'dashboard',editing=null;
 
 function loadDB(){
@@ -1436,6 +1336,7 @@ function normalizeSpk(s){
   return {...s,colors,boms};
 }
 function saveDB(){markStockCacheDirty();localStorage.setItem(KEY,JSON.stringify(db));render()}
+function id(prefix){return prefix+'-'+Date.now().toString().slice(-7)+Math.floor(Math.random()*90+10)}
 function num(v){return Number(v)||0}
 function fmt(v){return num(v).toLocaleString('id-ID',{maximumFractionDigits:2})}
 function fmtDec(v){return num(v).toLocaleString('id-ID',{maximumFractionDigits:4})}
@@ -1998,13 +1899,7 @@ function render(){
   applyThemeMode(getSavedTheme(), false);
   updateTopbarUserHeader();
   applyNavigationPermissions();
-  const activeId = document.activeElement?.id;
-  const isTypingLogin = !currentUser && (activeId === 'loginUsername' || activeId === 'loginPin') && document.getElementById('loginUsername');
-  if (!isTypingLogin) {
-    renderLoginModalIfNeeded();
-  } else {
-    document.body.classList.add('wms-locked');
-  }
+  renderLoginModalIfNeeded();
   if(currentUser && !hasPageAccess(page,currentUser)){
     page=getFirstAllowedPage(currentUser);
   }
@@ -4861,7 +4756,7 @@ function settingsView(){
             <tr>
               <th>Nama User</th>
               <th>Username</th>
-              <th>PIN / Password</th>
+              <th>Status Login</th>
               <th>Role</th>
               <th>Status</th>
               <th>Aksi</th>
@@ -4872,7 +4767,7 @@ function settingsView(){
               <tr>
                 <td><b>${esc(u.name)}</b></td>
                 <td>@${esc(u.username)}</td>
-                <td><code>${esc(u.pin)}</code></td>
+                <td><span class="pill ok">Firebase Auth</span></td>
                 <td>
                   <select onchange="changeWmsUserRole('${u.id}',this.value)" style="padding:5px 7px;border:1px solid #d7e0ea;border-radius:6px;font:inherit;font-size:11.5px">
                     ${Object.entries(ROLE_PERMISSIONS).map(([k,v])=>`<option value="${k}" ${u.role===k?'selected':''}>${esc(v.label)}</option>`).join('')}
@@ -5210,6 +5105,9 @@ function clearData(){if(confirm('PERINGATAN: seluruh data WMS di browser ini aka
     setDoc,
     onSnapshot
   } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+  import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut, createUserWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+  import { initializeApp as initializeSecondaryApp, deleteApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+  import { collection, getDocs, query, where, updateDoc } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
   const firebaseConfig = {
     apiKey: "AIzaSyC_sJI2uaHZQsJyFoWWoiFN_cNQT0_JREY",
@@ -5224,6 +5122,57 @@ function clearData(){if(confirm('PERINGATAN: seluruh data WMS di browser ini aka
   const app = initializeApp(firebaseConfig);
   try { getAnalytics(app); } catch (_) {}
   const fsDb = getFirestore(app);
+  const auth = getAuth(app);
+  const WMS_USERS = collection(fsDb,"wms_users");
+  const USERNAME_INDEX = (username) => doc(fsDb,"wms_usernames",username);
+  const USER_PROFILE = (uid) => doc(fsDb,"wms_users",uid);
+  const usernameEmail = (username) => `${String(username).toLowerCase()}@wms-system-315f1.firebaseapp.com`;
+  const cleanProfile = (uid,data) => ({uid,id:uid,username:String(data.username||"").toLowerCase(),name:String(data.name||data.username||"User"),role:ROLE_PERMISSIONS[data.role]?data.role:"VIEWER",active:data.active!==false});
+  window.wmsAuthLogin = async (username,password) => {
+    const credential = await signInWithEmailAndPassword(auth,usernameEmail(username),password);
+    const snap = await getDoc(USER_PROFILE(credential.user.uid));
+    if(!snap.exists()) { await signOut(auth); throw new Error("Profil akun belum dibuat. Hubungi Admin WMS."); }
+    const profile=cleanProfile(credential.user.uid,snap.data());
+    if(profile.active===false){await signOut(auth);throw new Error("Akun tidak aktif. Hubungi Admin WMS.");}
+    return profile;
+  };
+  window.wmsAuthLogout = () => signOut(auth);
+  window.wmsAuthListUsers = async () => {
+    const snap=await getDocs(WMS_USERS);
+    return snap.docs.map(d=>cleanProfile(d.id,d.data())).sort((a,b)=>a.username.localeCompare(b.username));
+  };
+  window.wmsAuthCreateUser = async ({name,username,role,active,password}) => {
+    if(!auth.currentUser) throw new Error("Sesi Firebase tidak ditemukan");
+    const secondaryApp=initializeSecondaryApp(firebaseConfig,"wms-user-create-"+Date.now());
+    const secondaryAuth=getAuth(secondaryApp);
+    try{
+      const cred=await createUserWithEmailAndPassword(secondaryAuth,usernameEmail(username),password);
+      const profile={uid:cred.user.uid,username,name,role,active:active!==false,createdAt:new Date().toISOString()};
+      await setDoc(USER_PROFILE(cred.user.uid),profile);
+      await setDoc(USERNAME_INDEX(username),{uid:cred.user.uid,username});
+      await signOut(secondaryAuth);
+      return profile;
+    } finally { await deleteApp(secondaryApp); }
+  };
+  window.wmsAuthUpdateUser = async (uid,changes) => {
+    if(!auth.currentUser) throw new Error("Sesi Firebase tidak ditemukan");
+    const safe={};
+    ["name","role","active"].forEach(k=>{if(Object.prototype.hasOwnProperty.call(changes,k))safe[k]=changes[k];});
+    if(safe.role && !ROLE_PERMISSIONS[safe.role]) throw new Error("Role tidak valid");
+    await updateDoc(USER_PROFILE(uid),safe);
+  };
+  onAuthStateChanged(auth,async (fbUser)=>{
+    if(!fbUser){ if(currentUser){currentUser=null;sessionStorage.removeItem(SESSION_KEY);localStorage.removeItem(SESSION_KEY);render();} return; }
+    try{
+      const snap=await getDoc(USER_PROFILE(fbUser.uid));
+      if(!snap.exists() || snap.data().active===false){await signOut(auth);return;}
+      const u=cleanProfile(fbUser.uid,snap.data());
+      currentUser={...u,loginAt:new Date().toISOString()};
+      const remembered=!!localStorage.getItem(SESSION_KEY);setCurrentSession(currentUser,remembered);
+      page=getFirstAllowedPage(currentUser);updateTopbarUserHeader();applyNavigationPermissions();render();
+      if(u.role==="ADMIN") { try { saveWmsUsers(await window.wmsAuthListUsers()); render(); } catch(e){console.warn("Daftar user tidak dapat dimuat",e); } }
+    }catch(e){console.error("Auth profile load failed",e);await signOut(auth);}
+  });
   // Data transaksi dipisahkan menjadi dokumen Firestore tersendiri.
   // main_data menyimpan master/SPK/opname/rack dan transaksi MOVE saja.
   const FS_DOC_REF = doc(fsDb, "wms_garment_cmt", "main_data");
