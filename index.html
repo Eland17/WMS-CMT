@@ -70,6 +70,25 @@ body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Ari
 .toast{position:fixed;right:20px;bottom:20px;background:#17334f;color:white;padding:12px 16px;border-radius:8px;box-shadow:0 8px 25px #0002;z-index:30;max-width:90vw}
 .footer{color:#91a0b1;text-align:center;padding:15px;font-size:11px}.settings-note{background:#f5f9ff;border:1px solid #dcecff;padding:12px;border-radius:8px;color:#49627f;font-size:12px}
 
+/* ==================== CAMERA BARCODE SCANNER (STOK OPNAME) ==================== */
+.cam-scan-row{display:flex;gap:8px;align-items:stretch}
+.cam-scan-row input{flex:1 1 auto;min-width:0}
+.cam-scan-btn{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;border:1px solid #b6d4fe;background:#eef6ff;color:#1677d2;border-radius:7px;padding:0 12px;font-weight:700;font-size:12.5px;cursor:pointer;font-family:inherit;min-height:38px;transition:.15s}
+.cam-scan-btn:hover{background:#dcebff;border-color:var(--blue)}
+.cam-scan-btn.active{background:var(--red);border-color:var(--red);color:#fff}
+.cam-box{margin-top:8px;border:1px solid #cbd5e1;border-radius:10px;background:#0b1220;color:#f8fafc;overflow:hidden;box-shadow:0 8px 24px rgba(15,23,42,.16)}
+.cam-box-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 11px;background:#111b2e;border-bottom:1px solid #25344b;font-size:11.5px;flex-wrap:wrap}
+.cam-box-controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.cam-box-controls select,.cam-box-controls button{padding:4px 8px;border-radius:6px;font-size:11px;font-family:inherit;cursor:pointer}
+.cam-box-controls select{background:#0b1220;color:#e2e8f0;border:1px solid #2b3e5d;max-width:170px}
+.cam-stage{position:relative;width:100%;aspect-ratio:16/10;max-height:290px;background:#050811;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.cam-stage video{width:100%;height:100%;object-fit:cover;display:block}
+.cam-reticle{position:absolute;inset:14%;border:2px solid rgba(67,165,255,.85);border-radius:10px;box-shadow:0 0 0 9999px rgba(5,8,17,.36);pointer-events:none}
+.cam-reticle::after{content:"";position:absolute;left:6%;right:6%;top:50%;height:2px;background:#38bdf8;box-shadow:0 0 8px #38bdf8;animation:camScanBeam 1.8s ease-in-out infinite}
+@keyframes camScanBeam{0%,100%{transform:translateY(-28px);opacity:.55}50%{transform:translateY(28px);opacity:1}}
+.cam-box-foot{padding:7px 11px;font-size:11.5px;color:#cbd5e1;background:#111b2e;border-top:1px solid #25344b;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+
+
 /* Compact font khusus halaman Barang Masuk & Barang Keluar */
 .transaction-page{font-size:13px;line-height:1.4}
 .transaction-page .page-head h1{font-size:21px}
@@ -4847,7 +4866,7 @@ function settingsView(){
 </div><p><b>Status:</b> Mode perangkat · <span class="pill ok">SPK, Cutting & BOM Aktif</span></p><h3>Backup & Restore</h3><div class="actions"><button class="btn primary" onclick="backup()">↓ Download Backup JSON</button><label class="btn">↑ Restore Semua Data<input type="file" accept="application/json,.json" hidden onchange="restore(event)"></label></div><div class="sub-card"><b>Restore Transaksi Secara Terpisah</b><p class="muted">Pilih file Backup JSON yang sama. Restore Barang Masuk hanya mengganti transaksi masuk, sedangkan Barang Keluar hanya mengganti transaksi keluar. Data master, SPK, dan jenis transaksi lainnya tetap dipertahankan.</p><div class="actions"><label class="btn success">↑ Restore Barang Masuk<input type="file" accept="application/json,.json" hidden onchange="restoreTransactionType(event,'IN')"></label><label class="btn success">↑ Restore Barang Keluar<input type="file" accept="application/json,.json" hidden onchange="restoreTransactionType(event,'OUT')"></label></div></div><div class="actions" style="margin-top:12px"><button class="btn danger" onclick="clearData()">Reset seluruh data</button></div></section>`;
 }
 function openModal(title,body,saveLabel,fn,opts={}){const cancelBtn=opts.hideCancel?'':`<button class="btn" onclick="closeModal()">Batal</button>`;document.getElementById('modalRoot').innerHTML=`<div class="modal-backdrop"><div class="modal ${opts.wide?'wide':''}"><div class="modal-head"><h3>${title}</h3><button class="close" onclick="closeModal()">×</button></div><div class="modal-body">${body}</div><div class="modal-foot">${cancelBtn}<button class="btn primary" id="modalSave">${saveLabel||'Simpan'}</button></div></div></div>`;const saveBtn=document.getElementById('modalSave');if(saveBtn)saveBtn.onclick=fn}
-function closeModal(){Object.keys(wmsCombos).forEach(k=>delete wmsCombos[k]);document.getElementById('modalRoot').innerHTML=''}
+function closeModal(){stopOpnameCameraScanner(true);Object.keys(wmsCombos).forEach(k=>delete wmsCombos[k]);document.getElementById('modalRoot').innerHTML=''}
 function openItem(itemId=''){
   let x=db.items.find(i=>i.id===itemId)||{code:'',name:'',buyerId:'',unit:'PCS',min:0,locId:''};
   editing=itemId;
@@ -5102,178 +5121,423 @@ function onTransferItemChange(){
   updateTransferSourceStock();
 }
 let opnameLocId='';
-let opnameRackStockMap={};
+let opnameCamStream=null;
+let opnameCamRaf=null;
+let opnameCamDetector=null;
+let opnameCamActive=false;
+let opnameCamTorchOn=false;
+let opnameCamDevices=[];
+let opnameCamScriptPromise=null;
 
-function getItemsInRack(locId){
-  if(!locId) return db.items.slice();
-  const rackMap={};
-  const matchedIds=new Set();
-  db.items.forEach(it=>{
+function ensureZxingLibrary(){
+  if(window.ZXing && window.ZXing.BrowserMultiFormatReader) return Promise.resolve(window.ZXing);
+  if(opnameCamScriptPromise) return opnameCamScriptPromise;
+  opnameCamScriptPromise=new Promise((resolve,reject)=>{
+    const s=document.createElement('script');
+    s.src='https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js';
+    s.async=true;
+    s.onload=()=>window.ZXing?resolve(window.ZXing):reject(new Error('ZXing tidak termuat'));
+    s.onerror=()=>reject(new Error('Gagal memuat pustaka barcode'));
+    document.head.appendChild(s);
+  }).catch(err=>{opnameCamScriptPromise=null;throw err;});
+  return opnameCamScriptPromise;
+}
+
+function getItemsInRackForOpname(locId){
+  const target=resolveLocId(locId);
+  return db.items.filter(it=>{
+    const primary=resolveLocId(it.locId);
+    if(primary===target) return true;
     const racks=rackStockMapOf(it.id);
-    const rEntry=racks.find(r=>r.locId===locId);
-    const hasMasterLoc=resolveLocId(it.locId)===locId;
-    if(rEntry || hasMasterLoc){
-      matchedIds.add(it.id);
-      const qtyAtRack = rEntry ? num(rEntry.qty) : (hasMasterLoc ? stockOf(it.id) : 0);
-      rackMap[it.id]=Number(qtyAtRack.toFixed(4));
-    }
+    return racks.some(r=>r.locId===target && Math.abs(num(r.qty))>1e-9);
   });
-  opnameRackStockMap=rackMap;
-  return db.items.filter(it=>matchedIds.has(it.id));
 }
 
-function getOpnameSystemStock(itemId){
-  if(!itemId) return 0;
-  if(opnameLocId && Object.prototype.hasOwnProperty.call(opnameRackStockMap, itemId)){
-    return num(opnameRackStockMap[itemId]);
-  }
-  return stockOf(itemId);
+function getStockInRackForOpname(itemId, locId){
+  const it=itemObj(itemId);
+  if(!it) return 0;
+  if(!locId) return stockOf(it.id);
+  const target=resolveLocId(locId);
+  const racks=rackStockMapOf(it.id);
+  const found=racks.find(r=>r.locId===target);
+  if(found) return Number(num(found.qty).toFixed(4));
+  if(resolveLocId(it.locId)===target) return 0;
+  return 0;
 }
 
-function onOpnameItemSelect(val){
+function onOpnameItemChange(){
+  const sel=document.getElementById('oItem');
   const sysEl=document.getElementById('oSystem');
-  if(!sysEl) return;
-  if(!val){
-    sysEl.value='0';
-    return;
-  }
-  sysEl.value=fmt(getOpnameSystemStock(val));
+  if(!sel || !sysEl) return;
+  const val=sel.value;
+  if(!val){ sysEl.value='0'; return; }
+  const qty=opnameLocId ? getStockInRackForOpname(val, opnameLocId) : stockOf(val);
+  sysEl.value=fmt(qty);
+  sysEl.dataset.rawStock=String(qty);
 }
 
 function openOpname(){
   opnameLocId='';
-  opnameRackStockMap={};
+  stopOpnameCameraScanner(true);
   openModal(
     'Input Stok Opname',
     `<div class="form-grid">
       <div class="field wide">
-        <label>Scan Barcode Rack / Kode Barang</label>
-        <div style="display:flex;gap:6px;align-items:center">
-          <input id="oRackScan" placeholder="Scan barcode Rack (mis. RACK-A-01) atau ketik kode/nama barang, lalu tekan Enter" autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault();scanOpnameRack()}">
-          <button type="button" class="btn small primary" onclick="scanOpnameRack()">Scan</button>
-          <button type="button" class="btn small" onclick="resetOpnameRackFilter()">Reset</button>
+        <label>Scan Barcode Rack (Scanner USB/Bluetooth atau Kamera)</label>
+        <div class="cam-scan-row">
+          <input id="oRackScan" placeholder="Scan barcode Rack atau klik Buka Kamera..." autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault();scanOpnameRack()}">
+          <button type="button" class="cam-scan-btn" id="oCamToggleBtn" onclick="toggleOpnameCameraScanner()">📷 Buka Kamera</button>
         </div>
         <small class="muted" id="oRackStatus">Belum ada Rack dipilih. Scan barcode untuk memfilter barang berdasarkan lokasi.</small>
+        <div id="oCamBox" class="cam-box hidden">
+          <div class="cam-box-head">
+            <span id="oCamStatusText">Menyiapkan kamera...</span>
+            <div class="cam-box-controls">
+              <select id="oCamDeviceSelect" onchange="switchOpnameCameraDevice(this.value)" title="Pilih Kamera"></select>
+              <button type="button" class="btn small" id="oCamTorchBtn" onclick="toggleOpnameCameraTorch()">⚡ Flash</button>
+              <button type="button" class="btn small danger" onclick="stopOpnameCameraScanner(false)">✕ Tutup</button>
+            </div>
+          </div>
+          <div class="cam-stage">
+            <video id="oCamVideo" playsinline muted autoplay></video>
+            <div class="cam-reticle"></div>
+          </div>
+          <div class="cam-box-foot">
+            <span>Arahkan barcode Rack ke bingkai biru (mendukung Code39, Code128, QR, EAN/UPC)</span>
+            <label class="btn small" style="margin:0;cursor:pointer">🖼 Foto Barcode<input type="file" accept="image/*" capture="environment" hidden onchange="scanOpnameImageFile(event)"></label>
+          </div>
+        </div>
       </div>
       <div class="field"><label>Tanggal</label><input id="oDate" type="date" value="${new Date().toISOString().slice(0,10)}"></div>
-      <div class="field"><label>Barang</label><select id="oItem" onchange="onOpnameItemSelect(this.value)"><option value="">Pilih barang</option>${itemOptions()}</select></div>
-      <div class="field"><label>Stok Sistem</label><input id="oSystem" readonly value="0"></div>
+      <div class="field"><label>Barang</label><select id="oItem" onchange="onOpnameItemChange()"><option value="">Pilih barang</option>${itemOptions()}</select></div>
+      <div class="field"><label>Stok Sistem</label><input id="oSystem" readonly value="0" data-raw-stock="0"></div>
       <div class="field"><label>Stok Fisik *</label><input id="oPhysical" type="number" step="any" value="0"></div>
       <div class="field wide"><label>Keterangan</label><input id="oNote"></div>
     </div>`,
     'Simpan Opname',
     ()=>{
-      const itemEl=document.getElementById('oItem');
-      const item=itemObj(itemEl?.value);
-      if(!item) return toast('Pilih barang');
-      const system=getOpnameSystemStock(item.id);
-      const physical=num(document.getElementById('oPhysical')?.value);
-      const diff=physical-system;
-      const locObj=opnameLocId ? db.locations.find(l=>l.id===opnameLocId) : null;
-      const rackPrefix=locObj ? `Rack ${locObj.rack} · ` : '';
-      const rawNote=String(document.getElementById('oNote')?.value||'').trim();
+      let item=itemObj(oItem.value);
+      if(!item)return toast('Pilih barang');
+      let system=opnameLocId ? getStockInRackForOpname(item.id, opnameLocId) : stockOf(item.id);
+      let physical=num(oPhysical.value),diff=physical-system;
+      const rackLabel=opnameLocId?(db.locations.find(l=>l.id===opnameLocId)?.rack||''):'';
       db.opnames.push({
         id:id('OPN'),
-        date:document.getElementById('oDate')?.value || new Date().toISOString().slice(0,10),
+        date:oDate.value,
         itemId:item.id,
         itemCode:item.code,
         system,
         physical,
         diff,
-        note:rackPrefix+rawNote
+        note:(rackLabel?'Rack '+rackLabel+' · ':'')+oNote.value
       });
       closeModal();
       saveDB();
       toast('Hasil opname tersimpan. Selisih: '+fmt(diff));
     }
   );
-  setTimeout(()=>document.getElementById('oRackScan')?.focus(), 50);
+  document.getElementById('oRackScan')?.focus();
 }
 
-function resetOpnameRackFilter(){
-  opnameLocId='';
-  opnameRackStockMap={};
-  const scanInp=document.getElementById('oRackScan');
-  const sel=document.getElementById('oItem');
-  const sysEl=document.getElementById('oSystem');
-  const statusEl=document.getElementById('oRackStatus');
-  if(scanInp){scanInp.value='';scanInp.focus();}
-  if(sel){sel.innerHTML='<option value="">Pilih barang</option>'+itemOptions();sel.value='';}
-  if(sysEl) sysEl.value='0';
-  if(statusEl) statusEl.textContent='Filter Rack direset. Menampilkan semua barang.';
+function findLocationFromBarcodeText(rawText){
+  const raw=String(rawText||'').trim().toUpperCase();
+  if(!raw) return null;
+  const cleaned=raw.replace(/^RACK[:\-\s]+/i,'').trim();
+  return db.locations.find(l=>{
+    const rackUp=String(l.rack||'').trim().toUpperCase();
+    const bvUp=barcodeValue(l).toUpperCase();
+    const idUp=String(l.id||'').trim().toUpperCase();
+    return bvUp===raw || rackUp===raw || ('RACK-'+rackUp)===raw || (cleaned && (rackUp===cleaned || bvUp===('RACK-'+cleaned))) || idUp===raw;
+  }) || null;
 }
 
-function scanOpnameRack(){
+function scanOpnameRack(scannedValue=null){
   const scanInp=document.getElementById('oRackScan');
+  if(!scanInp) return false;
+  if(scannedValue!==null && scannedValue!==undefined){
+    scanInp.value=String(scannedValue).trim();
+  }
+  const raw=scanInp.value.trim().toUpperCase();
   const statusEl=document.getElementById('oRackStatus');
+  if(!raw){
+    if(statusEl) statusEl.textContent='Masukkan atau scan kode barcode Rack terlebih dahulu.';
+    return false;
+  }
+  const loc=findLocationFromBarcodeText(raw);
+  if(!loc){
+    if(statusEl) statusEl.textContent=`Barcode "${scanInp.value.trim()}" tidak dikenali. Periksa label Rack.`;
+    toast('Rack tidak ditemukan');
+    return false;
+  }
+  opnameLocId=loc.id;
+  const rackItems=getItemsInRackForOpname(loc.id);
   const sel=document.getElementById('oItem');
+  if(sel){
+    sel.innerHTML='<option value="">Pilih barang pada '+esc(loc.rack)+'</option>'+
+      rackItems.map(i=>`<option value="${i.id}">${esc(i.code)} - ${esc(i.name)} (${fmt(getStockInRackForOpname(i.id,loc.id))} ${esc(i.unit)})</option>`).join('');
+    sel.value='';
+  }
   const sysEl=document.getElementById('oSystem');
-  const physEl=document.getElementById('oPhysical');
-  const raw=(scanInp?.value||'').trim();
-  const upper=raw.toUpperCase();
+  if(sysEl){ sysEl.value='0'; sysEl.dataset.rawStock='0'; }
+  if(statusEl){
+    statusEl.textContent=`Rack terdeteksi: ${loc.name} / ${loc.rack} · ${rackItems.length} barang`;
+  }
+  toast('Rack '+loc.rack+' berhasil dipindai');
+  return true;
+}
 
-  if(!upper){
-    if(statusEl) statusEl.textContent='Masukkan atau scan barcode Rack terlebih dahulu.';
-    toast('Barcode masih kosong');
+function updateCameraUiState(active, statusText=''){
+  opnameCamActive=active;
+  const box=document.getElementById('oCamBox');
+  const btn=document.getElementById('oCamToggleBtn');
+  const st=document.getElementById('oCamStatusText');
+  if(box) box.classList.toggle('hidden', !active);
+  if(btn){
+    btn.classList.toggle('active', active);
+    btn.innerHTML=active ? '⏹ Stop Kamera' : '📷 Buka Kamera';
+  }
+  if(st && statusText) st.textContent=statusText;
+}
+
+function stopOpnameCameraScanner(silent=false){
+  if(opnameCamRaf){
+    cancelAnimationFrame(opnameCamRaf);
+    opnameCamRaf=null;
+  }
+  if(opnameCamStream){
+    try{ opnameCamStream.getTracks().forEach(t=>t.stop()); }catch(_){}
+    opnameCamStream=null;
+  }
+  const vid=document.getElementById('oCamVideo');
+  if(vid){
+    try{ vid.pause(); vid.srcObject=null; }catch(_){}
+  }
+  opnameCamTorchOn=false;
+  const torchBtn=document.getElementById('oCamTorchBtn');
+  if(torchBtn) torchBtn.textContent='⚡ Flash';
+  if(!silent){
+    updateCameraUiState(false);
+  }else{
+    opnameCamActive=false;
+    const box=document.getElementById('oCamBox');
+    const btn=document.getElementById('oCamToggleBtn');
+    if(box) box.classList.add('hidden');
+    if(btn){
+      btn.classList.remove('active');
+      btn.innerHTML='📷 Buka Kamera';
+    }
+  }
+}
+
+async function populateOpnameCameraDevices(activeDeviceId=''){
+  const sel=document.getElementById('oCamDeviceSelect');
+  if(!sel || !navigator.mediaDevices?.enumerateDevices) return;
+  try{
+    const devs=await navigator.mediaDevices.enumerateDevices();
+    opnameCamDevices=devs.filter(d=>d.kind==='videoinput');
+    if(!opnameCamDevices.length){
+      sel.innerHTML='<option value="">Kamera default</option>';
+      return;
+    }
+    sel.innerHTML=opnameCamDevices.map((d,idx)=>{
+      const lbl=d.label || `Kamera ${idx+1}`;
+      const isBack=/back|rear|environment|belakang/i.test(lbl);
+      const text=(isBack && !/belakang/i.test(lbl)) ? `${lbl} (Belakang)` : lbl;
+      const selAttr=(activeDeviceId && d.deviceId===activeDeviceId)?'selected':'';
+      return `<option value="${esc(d.deviceId)}" ${selAttr}>${esc(text)}</option>`;
+    }).join('');
+  }catch(_){}
+}
+
+async function switchOpnameCameraDevice(deviceId){
+  if(!opnameCamActive) return;
+  await startOpnameCameraScanner(deviceId || null);
+}
+
+async function toggleOpnameCameraTorch(){
+  if(!opnameCamStream) return toast('Kamera belum aktif');
+  const track=opnameCamStream.getVideoTracks?.()[0];
+  if(!track || typeof track.applyConstraints!=='function') return toast('Flash tidak didukung di perangkat ini');
+  const nextTorch=!opnameCamTorchOn;
+  try{
+    await track.applyConstraints({advanced:[{torch:nextTorch}]});
+    opnameCamTorchOn=nextTorch;
+    const btn=document.getElementById('oCamTorchBtn');
+    if(btn) btn.textContent=nextTorch ? '⚡ Flash ON' : '⚡ Flash';
+  }catch(_){
+    toast('Flash tidak tersedia pada kamera/browser ini');
+  }
+}
+
+function handleDetectedOpnameBarcode(decodedText){
+  const clean=String(decodedText||'').trim();
+  if(!clean) return;
+  stopOpnameCameraScanner(true);
+  const ok=scanOpnameRack(clean);
+  if(!ok){
+    const scanInp=document.getElementById('oRackScan');
+    if(scanInp){ scanInp.focus(); scanInp.select(); }
+  }
+}
+
+async function startOpnameCameraScanner(preferredDeviceId=null){
+  if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    toast('Browser/perangkat tidak mendukung akses kamera. Gunakan tombol "Foto Barcode" atau scanner manual.');
     return;
   }
+  if(location.protocol!=='https:' && location.hostname!=='localhost' && location.hostname!=='127.0.0.1'){
+    toast('Akses kamera langsung memerlukan HTTPS. Anda tetap bisa memakai tombol "Foto Barcode".');
+  }
 
-  const loc=db.locations.find(l=>{
-    const bv=barcodeValue(l).toUpperCase();
-    const rk=String(l.rack||'').trim().toUpperCase();
-    const nm=String(l.name||'').trim().toUpperCase();
-    return bv===upper || rk===upper || ('RACK-'+rk)===upper || (rk && upper.endsWith('-'+rk)) || nm===upper;
-  });
+  if(opnameCamRaf){ cancelAnimationFrame(opnameCamRaf); opnameCamRaf=null; }
+  if(opnameCamStream){
+    try{ opnameCamStream.getTracks().forEach(t=>t.stop()); }catch(_){}
+    opnameCamStream=null;
+  }
 
-  if(loc){
-    opnameLocId=loc.id;
-    const rackItems=getItemsInRack(loc.id);
-    if(sel){
-      sel.innerHTML='<option value="">Pilih barang pada '+esc(loc.rack)+'</option>'+
-        rackItems.map(i=>`<option value="${i.id}">${esc(i.code)} - ${esc(i.name)} (Rak: ${fmt(getOpnameSystemStock(i.id))} ${esc(i.unit)})</option>`).join('');
-      if(rackItems.length===1){
-        sel.value=rackItems[0].id;
-        onOpnameItemSelect(rackItems[0].id);
-        physEl?.focus();
-        physEl?.select?.();
-      }else{
-        sel.value='';
-        if(sysEl) sysEl.value='0';
+  updateCameraUiState(true, 'Meminta izin & membuka kamera...');
+
+  try{
+    const constraints={
+      audio:false,
+      video: preferredDeviceId
+        ? {deviceId:{exact:preferredDeviceId}, width:{ideal:1280}, height:{ideal:720}}
+        : {facingMode:{ideal:'environment'}, width:{ideal:1280}, height:{ideal:720}}
+    };
+    let stream;
+    try{
+      stream=await navigator.mediaDevices.getUserMedia(constraints);
+    }catch(_){
+      stream=await navigator.mediaDevices.getUserMedia({video:true,audio:false});
+    }
+    opnameCamStream=stream;
+
+    const activeTrack=stream.getVideoTracks?.()[0];
+    const activeDevId=activeTrack?.getSettings?.()?.deviceId || preferredDeviceId || '';
+    await populateOpnameCameraDevices(activeDevId);
+
+    const vid=document.getElementById('oCamVideo');
+    if(!vid){ stopOpnameCameraScanner(true); return; }
+    vid.srcObject=stream;
+    await vid.play();
+
+    let useNative=false;
+    if('BarcodeDetector' in window){
+      try{
+        const formats=['code_39','code_128','qr_code','ean_13','ean_8','upc_a','upc_e','codabar','itf'];
+        opnameCamDetector=new window.BarcodeDetector({formats});
+        useNative=true;
+      }catch(_){
+        try{
+          opnameCamDetector=new window.BarcodeDetector();
+          useNative=true;
+        }catch(__){ useNative=false; }
       }
     }
-    if(statusEl){
-      statusEl.textContent='Rack terdeteksi: '+loc.name+' / '+loc.rack+' · '+rackItems.length+' barang';
-    }
-    if(scanInp) scanInp.value='';
-    toast('Rack '+loc.rack+' berhasil dipindai');
-    return;
-  }
 
-  // Fallback: jika hasil scan adalah kode/nama barang langsung
-  const matchedItem=itemObj(raw) || findItemByTypedName(raw);
-  if(matchedItem){
-    opnameLocId='';
-    opnameRackStockMap={};
-    if(sel){
-      sel.innerHTML='<option value="">Pilih barang</option>'+itemOptions(matchedItem.id);
-      sel.value=matchedItem.id;
+    let zxingReader=null;
+    if(!useNative){
+      updateCameraUiState(true, 'Memuat pemindai barcode...');
+      const ZX=await ensureZxingLibrary();
+      zxingReader=new ZX.BrowserMultiFormatReader();
     }
-    onOpnameItemSelect(matchedItem.id);
-    if(statusEl){
-      statusEl.textContent='Barang terdeteksi: '+matchedItem.code+' - '+matchedItem.name+' · Stok Sistem: '+fmt(stockOf(matchedItem.id))+' '+matchedItem.unit;
-    }
-    if(scanInp) scanInp.value='';
-    physEl?.focus();
-    physEl?.select?.();
-    toast('Barang '+matchedItem.code+' berhasil dipindai');
-    return;
-  }
 
-  if(statusEl){
-    statusEl.textContent='Barcode "'+raw+'" tidak dikenali. Periksa label Rack atau kode barang.';
+    updateCameraUiState(true, 'Kamera aktif · Arahkan barcode Rack ke bingkai');
+
+    const canvas=document.createElement('canvas');
+    const ctx=canvas.getContext('2d',{willReadFrequently:true});
+    let busy=false;
+
+    const tick=async()=>{
+      if(!opnameCamActive || !opnameCamStream) return;
+      if(!busy && vid.readyState>=2 && vid.videoWidth>0 && vid.videoHeight>0){
+        busy=true;
+        try{
+          if(useNative && opnameCamDetector){
+            const codes=await opnameCamDetector.detect(vid);
+            if(codes && codes.length && codes[0].rawValue){
+              handleDetectedOpnameBarcode(codes[0].rawValue);
+              return;
+            }
+          }else if(zxingReader){
+            const vw=vid.videoWidth, vh=vid.videoHeight;
+            const cropW=Math.floor(vw*0.76), cropH=Math.floor(vh*0.65);
+            const sx=Math.floor((vw-cropW)/2), sy=Math.floor((vh-cropH)/2);
+            canvas.width=cropW;
+            canvas.height=cropH;
+            ctx.drawImage(vid,sx,sy,cropW,cropH,0,0,cropW,cropH);
+            const dataUrl=canvas.toDataURL('image/jpeg',0.85);
+            try{
+              const res=await zxingReader.decodeFromImageUrl(dataUrl);
+              if(res && res.getText()){
+                handleDetectedOpnameBarcode(res.getText());
+                return;
+              }
+            }catch(_notFound){}
+          }
+        }catch(_err){
+        }finally{
+          busy=false;
+        }
+      }
+      opnameCamRaf=requestAnimationFrame(tick);
+    };
+
+    opnameCamRaf=requestAnimationFrame(tick);
+  }catch(err){
+    console.error('Opname camera error:', err);
+    stopOpnameCameraScanner(true);
+    const msg=err?.name==='NotAllowedError'
+      ? 'Izin kamera ditolak. Izinkan akses kamera di pengaturan browser atau gunakan tombol "Foto Barcode".'
+      : err?.name==='NotFoundError'
+        ? 'Kamera tidak ditemukan pada perangkat ini. Gunakan tombol "Foto Barcode".'
+        : ('Kamera gagal dibuka: '+(err?.message||'periksa izin/koneksi'));
+    toast(msg);
   }
-  if(scanInp){scanInp.select?.();}
-  toast('Barcode tidak ditemukan');
+}
+
+async function toggleOpnameCameraScanner(){
+  if(opnameCamActive){
+    stopOpnameCameraScanner(false);
+  }else{
+    await startOpnameCameraScanner(null);
+  }
+}
+
+async function scanOpnameImageFile(ev){
+  const file=ev.target?.files?.[0];
+  ev.target.value='';
+  if(!file) return;
+  try{
+    const imgUrl=URL.createObjectURL(file);
+    try{
+      if('BarcodeDetector' in window){
+        try{
+          const det=new window.BarcodeDetector();
+          const img=new Image();
+          img.src=imgUrl;
+          await new Promise((res,rej)=>{img.onload=res;img.onerror=rej;});
+          const found=await det.detect(img);
+          if(found && found.length && found[0].rawValue){
+            handleDetectedOpnameBarcode(found[0].rawValue);
+            return;
+          }
+        }catch(_){}
+      }
+      const ZX=await ensureZxingLibrary();
+      const reader=new ZX.BrowserMultiFormatReader();
+      const res=await reader.decodeFromImageUrl(imgUrl);
+      if(res && res.getText()){
+        handleDetectedOpnameBarcode(res.getText());
+        return;
+      }
+      toast('Barcode tidak terdeteksi pada gambar. Coba foto lebih dekat & terang.');
+    }finally{
+      URL.revokeObjectURL(imgUrl);
+    }
+  }catch(err){
+    toast('Gagal membaca barcode dari gambar: '+(err?.message||'tidak dikenali'));
+  }
 }
 function del(table,i){if(confirm('Hapus data ini?')){db[table]=db[table].filter(x=>x.id!==i);saveDB()}}
 function filterTable(id,q){let v=q.toLowerCase();document.querySelectorAll('#'+id+' tbody tr').forEach(r=>r.dataset.match=String(r.innerText.toLowerCase().includes(v)));paginateTable(id,1)}
