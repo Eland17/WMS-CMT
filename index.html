@@ -5021,6 +5021,10 @@ function stockcardView(){
         </div>
         <input type="date" id="cardDateFrom" title="Dari tanggal" onchange="showCard()">
         <input type="date" id="cardDateTo" title="Sampai tanggal" onchange="showCard()">
+        <select id="cardSortOrder" title="Urutan tanggal kartu stok" onchange="showCard()">
+          <option value="ASC" selected>Urut Tanggal: Terlama → Terbaru</option>
+          <option value="DESC">Urut Tanggal: Terbaru → Terlama</option>
+        </select>
         <button class="btn" onclick="resetStockCardFilter()">Reset Tanggal</button>
         <button class="btn primary" onclick="printStockCardPdf()">🖨 Cetak PDF</button>
       </div>
@@ -5036,29 +5040,53 @@ function resetStockCardFilter(){
   showCard();
 }
 
+function normalizeStockCardDateKey(rawDate){
+  const s = String(rawDate || '').trim();
+  if(!s) return '';
+  if(/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+  const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+  if(dmy) return `${dmy[3]}-${dmy[2].padStart(2,'0')}-${dmy[1].padStart(2,'0')}`;
+  const dt = new Date(s);
+  if(!isNaN(dt.getTime())) return dt.toISOString().slice(0, 10);
+  return s;
+}
+
 function getStockCardRowsData(itemId, dateFrom='', dateTo=''){
   const x = itemObj(itemId);
   if(!x) return null;
+  const normFrom = normalizeStockCardDateKey(dateFrom);
+  const normTo = normalizeStockCardDateKey(dateTo);
   const allMovements = db.transactions
-    .filter(t => resolveTrxItemId(t) === x.id && t.type !== 'MOVE')
-    .sort((a,b) => (a.date||'').localeCompare(b.date||'') || (num(a.created)-num(b.created)));
+    .map((t, idx) => ({ t, idx, sortDate: normalizeStockCardDateKey(t?.date) }))
+    .filter(entry => resolveTrxItemId(entry.t) === x.id && entry.t.type !== 'MOVE')
+    .sort((a, b) => {
+      if(a.sortDate !== b.sortDate){
+        if(!a.sortDate) return 1;
+        if(!b.sortDate) return -1;
+        return a.sortDate.localeCompare(b.sortDate);
+      }
+      const cA = num(a.t.created), cB = num(b.t.created);
+      if(cA !== cB) return cA - cB;
+      if(a.t.type !== b.t.type) return a.t.type === 'IN' ? -1 : 1;
+      return a.idx - b.idx;
+    });
 
   let openingBal = 0;
   let totalIn = 0;
   let totalOut = 0;
   const rows = [];
 
-  allMovements.forEach(t => {
+  allMovements.forEach(({ t, sortDate }) => {
     const qtyVal = num(t.qty);
     const inQty = t.type === 'IN' ? qtyVal : 0;
     const outQty = t.type === 'OUT' ? qtyVal : 0;
-    const d = String(t.date || '');
+    const d = sortDate;
 
-    if(dateFrom && d && d < dateFrom){
+    if(normFrom && d && d < normFrom){
       openingBal += (inQty - outQty);
       return;
     }
-    if(dateTo && d && d > dateTo){
+    if(normTo && d && d > normTo){
       return;
     }
 
@@ -5091,7 +5119,9 @@ function getStockCardRowsData(itemId, dateFrom='', dateTo=''){
 }
 
 function buildStockCardSheetHtml(data){
-  const { item: x, dateFrom, dateTo, openingBal, totalIn, totalOut, endingBal, currentTotalStock, rows } = data;
+  const { item: x, dateFrom, dateTo, openingBal, totalIn, totalOut, endingBal, currentTotalStock } = data;
+  const sortOrder = document.getElementById('cardSortOrder')?.value || 'ASC';
+  const rows = sortOrder === 'DESC' ? [...data.rows].reverse() : data.rows;
   const periodText = (dateFrom || dateTo)
     ? `${dateFrom || 'Awal'} s/d ${dateTo || 'Sekarang'}`
     : 'Semua Periode';
@@ -5185,7 +5215,9 @@ function printStockCardPdf(){
   const data = getStockCardRowsData(selectedVal, dateFrom, dateTo);
   if(!data) return toast('Data barang tidak ditemukan');
 
-  const { item: x, openingBal, totalIn, totalOut, endingBal, rows } = data;
+  const { item: x, openingBal, totalIn, totalOut, endingBal } = data;
+  const sortOrder = document.getElementById('cardSortOrder')?.value || 'ASC';
+  const rows = sortOrder === 'DESC' ? [...data.rows].reverse() : data.rows;
   const periodText = (dateFrom || dateTo)
     ? `${dateFrom || 'Awal'} s/d ${dateTo || 'Sekarang'}`
     : 'Semua Periode';
