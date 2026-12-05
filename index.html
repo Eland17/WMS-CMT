@@ -1079,10 +1079,7 @@ function renderLoginModalIfNeeded(){
             </div>
             <button type="submit" id="loginSubmitBtn" class="login-submit-btn">Login ke Sistem</button>
           </form>
-          <div class="login-hint-row">
-            Pilih cepat username:
-            ${quickAccounts.slice(0,4).map(u=>`<button type="button" style="margin:0 4px" onclick="fillQuickLoginUsername('${esc(u.username)}')">@${esc(u.username)}</button>`).join('·')}
-          </div>
+
         </div>
         <div class="login-right" aria-hidden="true">
           <svg viewBox="0 0 600 720" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
