@@ -1024,6 +1024,14 @@ function toggleLoginPasswordVisibility(){
   if(offIco) offIco.style.display = show ? 'none' : 'block';
 }
 
+
+function resetLoginFieldsEmpty(){
+  const u=document.getElementById('loginUsername');
+  const p=document.getElementById('loginPin');
+  if(u) u.value='';
+  if(p) p.value='';
+}
+
 function renderLoginModalIfNeeded(){
   const root=document.getElementById('loginRoot');
   if(!root) return;
@@ -1034,7 +1042,7 @@ function renderLoginModalIfNeeded(){
   }
   document.body.classList.add('wms-locked');
   const users=loadWmsUsers().filter(u=>u.active!==false);
-  const lastUname=localStorage.getItem('wms_last_login_username')||'';
+  const lastUname='';
   const quickAccounts=users.length ? users : [
     {username:'admin',name:'Administrator',role:'ADMIN'},
     {username:'gudang',name:'Gudang (WH)',role:'GUDANG'},
@@ -1054,10 +1062,10 @@ function renderLoginModalIfNeeded(){
           <form onsubmit="submitLoginForm(event)">
             <div class="login-input-group">
               <div class="login-input-wrap">
-                <input id="loginUsername" required autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" value="${esc(lastUname)}" placeholder="Username (mis. cutting) atau Email">
+                <input id="loginUsername" required autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" value="" placeholder="Username (mis. cutting) atau Email">
               </div>
               <div class="login-input-wrap">
-                <input id="loginPin" type="password" required autocomplete="current-password" placeholder="Password">
+                <input id="loginPin" type="password" required autocomplete="new-password" value="" placeholder="Password">
                 <button type="button" class="login-eye-btn" title="Tampilkan / sembunyikan password" onclick="toggleLoginPasswordVisibility()">
                   <svg id="loginEyeOff" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/>
