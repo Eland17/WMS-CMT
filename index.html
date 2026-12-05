@@ -1034,6 +1034,12 @@ function renderLoginModalIfNeeded(){
   }
   document.body.classList.add('wms-locked');
   const users=loadWmsUsers().filter(u=>u.active!==false);
+  const lastUname=localStorage.getItem('wms_last_login_username')||'';
+  const quickAccounts=users.length ? users : [
+    {username:'admin',name:'Administrator',role:'ADMIN'},
+    {username:'gudang',name:'Gudang (WH)',role:'GUDANG'},
+    {username:'cutting',name:'Cutting',role:'CUTTING_PPIC'}
+  ];
   root.innerHTML=`
     <div class="login-screen">
       <div class="login-card">
@@ -1043,14 +1049,15 @@ function renderLoginModalIfNeeded(){
             <span>WMS GARMENT CMT</span>
           </div>
           <h1 class="login-title">Sign in</h1>
-          <p class="login-subtitle">Masuk ke sistem gudang &amp; produksi garment</p>
+          <p class="login-subtitle">Masuk dengan username atau email akun Anda</p>
+          <div id="loginErrorBox" style="display:none;background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;padding:9px 12px;border-radius:9px;font-size:12px;margin-bottom:12px;line-height:1.4"></div>
           <form onsubmit="submitLoginForm(event)">
             <div class="login-input-group">
               <div class="login-input-wrap">
-                <input id="loginUsername" required autocomplete="username" placeholder="Username">
+                <input id="loginUsername" required autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" value="${esc(lastUname)}" placeholder="Username (mis. cutting) atau Email">
               </div>
               <div class="login-input-wrap">
-                <input id="loginPin" type="password" required autocomplete="current-password" placeholder="Password Firebase">
+                <input id="loginPin" type="password" required autocomplete="current-password" placeholder="Password">
                 <button type="button" class="login-eye-btn" title="Tampilkan / sembunyikan password" onclick="toggleLoginPasswordVisibility()">
                   <svg id="loginEyeOff" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/>
@@ -1070,9 +1077,12 @@ function renderLoginModalIfNeeded(){
                 <input type="checkbox" id="loginRemember" checked> Ingat sesi di perangkat ini
               </label>
             </div>
-            <button type="submit" class="login-submit-btn">Login ke Sistem</button>
+            <button type="submit" id="loginSubmitBtn" class="login-submit-btn">Login ke Sistem</button>
           </form>
-
+          <div class="login-hint-row">
+            Pilih cepat username:
+            ${quickAccounts.slice(0,4).map(u=>`<button type="button" style="margin:0 4px" onclick="fillQuickLoginUsername('${esc(u.username)}')">@${esc(u.username)}</button>`).join('·')}
+          </div>
         </div>
         <div class="login-right" aria-hidden="true">
           <svg viewBox="0 0 600 720" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
@@ -1180,16 +1190,31 @@ function renderLoginModalIfNeeded(){
   `;
 }
 
+function fillQuickLoginUsername(uname){
+  const uInp=document.getElementById('loginUsername');
+  const pInp=document.getElementById('loginPin');
+  if(uInp) uInp.value=uname;
+  if(pInp){ pInp.focus(); pInp.select(); }
+}
+
 async function submitLoginForm(ev){
   ev.preventDefault();
-  const uname=String(document.getElementById('loginUsername')?.value||'').trim().toLowerCase();
-  const pin=String(document.getElementById('loginPin')?.value||'').trim();
+  const rawInput=String(document.getElementById('loginUsername')?.value||'').trim().toLowerCase();
+  const pin=String(document.getElementById('loginPin')?.value||'');
   const remember=Boolean(document.getElementById('loginRemember')?.checked);
-  if(!uname || !pin) return toast('Username dan password wajib diisi');
+  const errBox=document.getElementById('loginErrorBox');
+  const submitBtn=document.getElementById('loginSubmitBtn');
+  if(errBox){ errBox.style.display='none'; errBox.textContent=''; }
+  if(!rawInput || !pin) return toast('Username dan password wajib diisi');
   if(!window.wmsAuthLogin) return toast('Layanan login Firebase belum siap. Muat ulang halaman.');
+  if(submitBtn){ submitBtn.disabled=true; submitBtn.textContent='Memeriksa akun...'; }
   try{
-    const user=await window.wmsAuthLogin(uname,pin);
+    const user=await window.wmsAuthLogin(rawInput,pin);
     if(!user || user.active===false) throw new Error('Akun tidak aktif');
+    try{
+      if(remember) localStorage.setItem('wms_last_login_username', user.username || rawInput);
+      else localStorage.removeItem('wms_last_login_username');
+    }catch(_){}
     currentUser={id:user.id,uid:user.uid,username:user.username,name:user.name,role:user.role,loginAt:new Date().toISOString()};
     setCurrentSession(currentUser,remember);
     page=getFirstAllowedPage(currentUser);
@@ -1201,10 +1226,16 @@ async function submitLoginForm(ev){
     if(card){card.classList.remove('shake');void card.offsetWidth;card.classList.add('shake');}
     const code=err?.code||'';
     const msg=code==='auth/invalid-credential' || code==='auth/wrong-password' || code==='auth/user-not-found'
-      ? 'Username atau password salah.'
-      : code==='auth/unauthorized-domain' ? 'Domain GitHub Pages belum diizinkan di Firebase Authentication.'
+      ? 'Username atau password salah. Pastikan username tanpa ".com" atau gunakan email penuh yang terdaftar.'
+      : code==='auth/invalid-email' ? 'Format username/email tidak valid. Ketik username saja (contoh: cutting) atau email lengkap (contoh: cutting@gmail.com).'
+      : code==='auth/too-many-requests' ? 'Terlalu banyak percobaan gagal. Tunggu beberapa saat lalu coba lagi.'
+      : code==='auth/network-request-failed' ? 'Koneksi internet terputus. Periksa jaringan lalu coba login lagi.'
+      : code==='auth/unauthorized-domain' ? 'Domain web ini belum diizinkan di Firebase Authentication -> Authorized domains.'
       : (err?.message||'Login gagal. Periksa koneksi dan konfigurasi Firebase.');
+    if(errBox){ errBox.textContent=msg; errBox.style.display='block'; }
     toast(msg);
+  }finally{
+    if(submitBtn){ submitBtn.disabled=false; submitBtn.textContent='Login ke Sistem'; }
   }
 }
 function wmsApplyAuthLogout(){
@@ -1254,7 +1285,7 @@ async function openEditWmsUserModal(userId=''){
         await window.wmsAuthCreateUser({name,username,role,active,password});
       }
       closeModal(); await refreshWmsUserList(); render(); toast(existing?'Data user berhasil diperbarui':'Akun user berhasil dibuat');
-    }catch(err){console.error(err);toast(err?.code==='auth/email-already-in-use'?'Username sudah digunakan.':(err?.message||'Gagal menyimpan user'));}
+    }catch(err){console.error(err);toast(err?.code==='auth/email-already-in-use'?'Username masih terdaftar di Firebase Auth dengan password berbeda. Gunakan password lamanya untuk mengaktifkan ulang, atau hapus akun tersebut di Firebase Console -> Authentication.':(err?.message||'Gagal menyimpan user'));}
   });
 }
 async function refreshWmsUserList(){
@@ -1276,8 +1307,16 @@ async function deleteWmsUser(userId){
   if(currentUser?.role!=='ADMIN')return toast('Hanya Admin yang dapat menghapus user');
   const target=loadWmsUsers().find(u=>u.id===userId||u.uid===userId);if(!target)return;
   if(target.uid===currentUser.uid)return toast('Tidak dapat menghapus akun yang sedang login');
-  if(confirm(`Nonaktifkan akses akun "${target.name}" (@${target.username})?`)){
-    try{await window.wmsAuthUpdateUser(target.uid,{active:false});await refreshWmsUserList();render();toast('Akses user dinonaktifkan');}catch(e){toast(e.message||'Gagal menonaktifkan user');}
+  if(confirm(`Hapus permanen profil user "${target.name}" (@${target.username}) dari sistem?\n\nCatatan: Jika username ini pernah dibuat sebelumnya di Firebase Auth, Anda tetap bisa menambahkannya lagi dengan password yang sama atau menghapusnya di Firebase Console.`)){
+    try{
+      if(window.wmsAuthDeleteUser) await window.wmsAuthDeleteUser(target.uid, target.username);
+      else await window.wmsAuthUpdateUser(target.uid,{active:false});
+      const updated=loadWmsUsers().filter(u=>u.uid!==target.uid && u.id!==target.id);
+      saveWmsUsers(updated);
+      await refreshWmsUserList();
+      render();
+      toast(`User @${target.username} berhasil dihapus dari daftar sistem`);
+    }catch(e){console.error(e);toast(e.message||'Gagal menghapus user');}
   }
 }
 
@@ -5109,7 +5148,7 @@ function clearData(){if(confirm('PERINGATAN: seluruh data WMS di browser ini aka
   } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
   import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut, createUserWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
   import { initializeApp as initializeSecondaryApp, deleteApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-  import { collection, getDocs, query, where, updateDoc } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+  import { collection, getDocs, query, where, updateDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
   const firebaseConfig = {
     apiKey: "AIzaSyC_sJI2uaHZQsJyFoWWoiFN_cNQT0_JREY",
@@ -5128,30 +5167,132 @@ function clearData(){if(confirm('PERINGATAN: seluruh data WMS di browser ini aka
   const WMS_USERS = collection(fsDb,"wms_users");
   const USERNAME_INDEX = (username) => doc(fsDb,"wms_usernames",username);
   const USER_PROFILE = (uid) => doc(fsDb,"wms_users",uid);
-  const usernameEmail = (username) => `${String(username).toLowerCase()}@wms-system-315f1.firebaseapp.com`;
+  const AUTH_DEFAULT_DOMAIN = "wms-system-315f1.firebaseapp.com";
+  const usernameEmail = (username) => {
+    const clean = String(username||"").trim().toLowerCase();
+    if(clean.includes("@")) return clean;
+    return `${clean}@${AUTH_DEFAULT_DOMAIN}`;
+  };
   const cleanProfile = (uid,data) => ({uid,id:uid,username:String(data.username||"").toLowerCase(),name:String(data.name||data.username||"User"),role:ROLE_PERMISSIONS[data.role]?data.role:"VIEWER",active:data.active!==false});
+
+  async function resolveCandidateEmails(rawLogin){
+    const clean = String(rawLogin||"").trim().toLowerCase();
+    const candidates = [];
+    const addCand = (em) => {
+      const v = String(em||"").trim().toLowerCase();
+      if(v && v.includes("@") && !candidates.includes(v)) candidates.push(v);
+    };
+
+    // 1. Jika user mengetik email penuh (mengandung @)
+    if(clean.includes("@")){
+      addCand(clean);
+      const localPart = clean.split("@")[0];
+      if(localPart) addCand(`${localPart}@${AUTH_DEFAULT_DOMAIN}`);
+    }
+
+    // 2. Cek indeks wms_usernames (bisa diakses jika rules mengizinkan read sebelum login)
+    try{
+      const idxSnap = await getDoc(USERNAME_INDEX(clean));
+      if(idxSnap.exists()){
+        const idxData = idxSnap.data() || {};
+        if(idxData.email) addCand(idxData.email);
+        if(idxData.username){
+          const u = String(idxData.username).trim().toLowerCase();
+          addCand(u.includes("@") ? u : `${u}@${AUTH_DEFAULT_DOMAIN}`);
+        }
+      }
+    }catch(_){ /* Abaikan jika rules Firestore memblokir read sebelum auth */ }
+
+    // 3. Format standar username@wms-system-315f1.firebaseapp.com
+    if(!clean.includes("@")){
+      addCand(`${clean}@${AUTH_DEFAULT_DOMAIN}`);
+      // Antisipasi jika user salah ketik akhiran .com / user.com (mis. cuttinguser.com -> cutting)
+      const stripped = clean.replace(/(user)?\.com$/i, "");
+      if(stripped && stripped !== clean){
+        addCand(`${stripped}@${AUTH_DEFAULT_DOMAIN}`);
+      }
+    }
+    return candidates;
+  }
+
   window.wmsAuthLogin = async (username,password) => {
-    const credential = await signInWithEmailAndPassword(auth,usernameEmail(username),password);
-    const snap = await getDoc(USER_PROFILE(credential.user.uid));
-    if(!snap.exists()) { await signOut(auth); throw new Error("Profil akun belum dibuat. Hubungi Admin WMS."); }
-    const profile=cleanProfile(credential.user.uid,snap.data());
+    const cleanInput = String(username||"").trim().toLowerCase();
+    const candidates = await resolveCandidateEmails(cleanInput);
+    let credential = null;
+    let lastErr = null;
+
+    for(const emailCand of candidates){
+      try{
+        credential = await signInWithEmailAndPassword(auth, emailCand, password);
+        break;
+      }catch(err){
+        lastErr = err;
+        const code = err?.code || "";
+        // Lanjut coba kandidat email berikutnya hanya jika error credential/user-not-found/invalid-email
+        if(code !== "auth/invalid-credential" && code !== "auth/user-not-found" && code !== "auth/wrong-password" && code !== "auth/invalid-email"){
+          throw err;
+        }
+      }
+    }
+
+    if(!credential){
+      throw lastErr || new Error("Username atau password salah.");
+    }
+
+    const uid = credential.user.uid;
+    const snap = await getDoc(USER_PROFILE(uid));
+    if(!snap.exists()) {
+      await signOut(auth);
+      throw new Error(`Login berhasil di Auth (UID: ${uid}), tetapi dokumen profil belum ada di koleksi Firestore "wms_users/${uid}".`);
+    }
+    const rawData=snap.data();
+    const profile=cleanProfile(uid,rawData);
+    if(rawData.deleted===true){await signOut(auth);throw new Error("Akun ini telah dihapus. Hubungi Admin WMS.");}
     if(profile.active===false){await signOut(auth);throw new Error("Akun tidak aktif. Hubungi Admin WMS.");}
     return profile;
   };
   window.wmsAuthLogout = () => signOut(auth);
   window.wmsAuthListUsers = async () => {
     const snap=await getDocs(WMS_USERS);
-    return snap.docs.map(d=>cleanProfile(d.id,d.data())).sort((a,b)=>a.username.localeCompare(b.username));
+    return snap.docs
+      .filter(d=>d.data()?.deleted!==true)
+      .map(d=>cleanProfile(d.id,d.data()))
+      .sort((a,b)=>a.username.localeCompare(b.username));
   };
   window.wmsAuthCreateUser = async ({name,username,role,active,password}) => {
     if(!auth.currentUser) throw new Error("Sesi Firebase tidak ditemukan");
+    const cleanUname=String(username||"").trim().toLowerCase();
+    const existingSnap=await getDocs(query(WMS_USERS,where("username","==",cleanUname)));
+    const activeConflict=existingSnap.docs.find(d=>d.data()?.deleted!==true);
+    if(activeConflict){
+      throw new Error("Username sudah digunakan oleh user aktif di daftar.");
+    }
     const secondaryApp=initializeSecondaryApp(firebaseConfig,"wms-user-create-"+Date.now());
     const secondaryAuth=getAuth(secondaryApp);
     try{
-      const cred=await createUserWithEmailAndPassword(secondaryAuth,usernameEmail(username),password);
-      const profile={uid:cred.user.uid,username,name,role,active:active!==false,createdAt:new Date().toISOString()};
-      await setDoc(USER_PROFILE(cred.user.uid),profile);
-      await setDoc(USERNAME_INDEX(username),{uid:cred.user.uid,username});
+      let uid="";
+      try{
+        const cred=await createUserWithEmailAndPassword(secondaryAuth,usernameEmail(cleanUname),password);
+        uid=cred.user.uid;
+      }catch(createErr){
+        if(createErr?.code==="auth/email-already-in-use"){
+          // Jika akun pernah dibuat di Firebase Auth lalu profil Firestore-nya dihapus,
+          // coba pulihkan / hubungkan kembali menggunakan password yang diinput admin.
+          const reclaimCred=await signInWithEmailAndPassword(secondaryAuth,usernameEmail(cleanUname),password);
+          uid=reclaimCred.user.uid;
+        }else{
+          throw createErr;
+        }
+      }
+      // Bersihkan sisa dokumen profil lama (jika ada) dengan username sama namun UID berbeda
+      for(const oldDoc of existingSnap.docs){
+        if(oldDoc.id!==uid){
+          try{ await deleteDoc(USER_PROFILE(oldDoc.id)); }catch(_){}
+        }
+      }
+      const profile={uid,username:cleanUname,name,role,active:active!==false,deleted:false,createdAt:new Date().toISOString()};
+      await setDoc(USER_PROFILE(uid),profile);
+      await setDoc(USERNAME_INDEX(cleanUname),{uid,username:cleanUname,email:usernameEmail(cleanUname),role,name});
       await signOut(secondaryAuth);
       return profile;
     } finally { await deleteApp(secondaryApp); }
@@ -5159,15 +5300,28 @@ function clearData(){if(confirm('PERINGATAN: seluruh data WMS di browser ini aka
   window.wmsAuthUpdateUser = async (uid,changes) => {
     if(!auth.currentUser) throw new Error("Sesi Firebase tidak ditemukan");
     const safe={};
-    ["name","role","active"].forEach(k=>{if(Object.prototype.hasOwnProperty.call(changes,k))safe[k]=changes[k];});
+    ["name","role","active","deleted"].forEach(k=>{if(Object.prototype.hasOwnProperty.call(changes,k))safe[k]=changes[k];});
     if(safe.role && !ROLE_PERMISSIONS[safe.role]) throw new Error("Role tidak valid");
     await updateDoc(USER_PROFILE(uid),safe);
+  };
+  window.wmsAuthDeleteUser = async (uid,username="") => {
+    if(!auth.currentUser) throw new Error("Sesi Firebase tidak ditemukan");
+    const cleanUname=String(username||"").trim().toLowerCase();
+    try{
+      await deleteDoc(USER_PROFILE(uid));
+    }catch(delErr){
+      // Fallback jika Firestore rules hanya mengizinkan update, tandai deleted:true agar hilang dari daftar
+      await updateDoc(USER_PROFILE(uid),{active:false,deleted:true,deletedAt:new Date().toISOString()});
+    }
+    if(cleanUname){
+      try{ await deleteDoc(USERNAME_INDEX(cleanUname)); }catch(_){}
+    }
   };
   onAuthStateChanged(auth,async (fbUser)=>{
     if(!fbUser){ if(currentUser){currentUser=null;sessionStorage.removeItem(SESSION_KEY);localStorage.removeItem(SESSION_KEY);render();} return; }
     try{
       const snap=await getDoc(USER_PROFILE(fbUser.uid));
-      if(!snap.exists() || snap.data().active===false){await signOut(auth);return;}
+      if(!snap.exists() || snap.data().active===false || snap.data().deleted===true){await signOut(auth);return;}
       const u=cleanProfile(fbUser.uid,snap.data());
       currentUser={...u,loginAt:new Date().toISOString()};
       const remembered=!!localStorage.getItem(SESSION_KEY);setCurrentSession(currentUser,remembered);
