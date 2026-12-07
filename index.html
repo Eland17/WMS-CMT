@@ -4040,14 +4040,27 @@ function openIssuePerItemModal(){
   openTransaction('OUT');
 }
 
-function deleteTransaction(trxId){
+async function deleteTransaction(trxId){
   const trx=db.transactions.find(t=>t.id===trxId);
   if(!trx) return;
   const label = trx.type==='IN' ? 'Barang Masuk' : 'Barang Keluar';
-  if(confirm(`Hapus transaksi ${label} (${trx.number} · ${itemName(resolveTrxItemId(trx))} · ${fmt(trx.qty)} ${trx.unit})?`)){
-    db.transactions=db.transactions.filter(t=>t.id!==trxId);
-    saveDB();
-    toast(`Transaksi ${label} berhasil dihapus`);
+  if(!confirm(`Hapus transaksi ${label} (${trx.number} · ${itemName(resolveTrxItemId(trx))} · ${fmt(trx.qty)} ${trx.unit})?`)) return;
+
+  // Hapus dari database lokal terlebih dahulu, lalu paksa sinkronisasi sekarang.
+  // Jangan hanya mengandalkan debounce saveDB (250 ms), karena halaman bisa
+  // ditutup/berpindah sebelum pengiriman ke Firestore selesai.
+  db.transactions=db.transactions.filter(t=>t.id!==trxId);
+  saveDB();
+
+  if(typeof window.flushDBToFirestore==='function'){
+    const synced = await window.flushDBToFirestore();
+    if(synced){
+      toast(`Transaksi ${label} berhasil dihapus dari perangkat dan Firebase`);
+    }else{
+      toast(`Transaksi ${label} dihapus di perangkat. Firebase belum menerima perubahan; data lokal akan dicoba sinkron ulang saat koneksi tersedia.`);
+    }
+  }else{
+    toast(`Transaksi ${label} dihapus di perangkat. Sinkronisasi Firebase belum siap.`);
   }
 }
 
