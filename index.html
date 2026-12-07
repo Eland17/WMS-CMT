@@ -6823,7 +6823,7 @@ function clearData(){if(confirm('PERINGATAN: seluruh data WMS di browser ini aka
             if (changed && !document.getElementById("modalRoot")?.innerHTML?.trim()) {
               render();
             }
-            setDbStatus("Firebase terhubung · Barang Masuk/Keluar terpisah", true);
+            setDbStatus("Firebase terhubung", true);
           }, (err) => {
             console.error(`Firestore ${type} listener error:`, err);
             setDbStatus(`Gagal memuat ${type === "IN" ? "Barang Masuk" : "Barang Keluar"} dari Firebase`, false);
