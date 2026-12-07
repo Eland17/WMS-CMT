@@ -1527,12 +1527,28 @@ const blank=()=>({
 let currentUser=null;
 let db=loadDB(),page=currentUser?getFirstAllowedPage(currentUser):'dashboard',editing=null;
 
+function ensureUniqueItemIds(itemsList){
+  const seen = new Set();
+  return (Array.isArray(itemsList) ? itemsList : []).map((it, idx) => {
+    if(!it || typeof it !== 'object') return null;
+    const copy = { ...it };
+    let iid = String(copy.id || '').trim();
+    if(!iid || seen.has(iid)){
+      iid = 'ITM-' + Date.now().toString(36).toUpperCase() + '-' + String(idx).padStart(4, '0') + Math.floor(Math.random()*900+100);
+    }
+    seen.add(iid);
+    copy.id = iid;
+    return copy;
+  }).filter(Boolean);
+}
+
 function loadDB(){
   try{
     const parsed=JSON.parse(localStorage.getItem(KEY)||'{}');
+    const items=ensureUniqueItemIds(parsed.items);
     const spks=Array.isArray(parsed.spks)?parsed.spks.map(normalizeSpk):[];
     const cuttingRequests=Array.isArray(parsed.cuttingRequests)?parsed.cuttingRequests.map(normalizeCuttingReq):[];
-    const base={...blank(),...parsed,spks,cuttingRequests};
+    const base={...blank(),...parsed,items,spks,cuttingRequests};
     base.transactions=normalizeTransactionsByItemCode(base.transactions, base.items);
     return base;
   }catch(e){return blank()}
@@ -1641,6 +1657,24 @@ function itemObj(itemIdOrCode){
   if(byId) return byId;
   const byCode=db.items.find(x=>String(x.code||'').trim().toLowerCase()===raw.toLowerCase());
   if(byCode) return byCode;
+  return undefined;
+}
+
+function resolveExactItem(itemId, itemCode=''){
+  const cleanId = String(itemId || '').trim();
+  const cleanCode = String(itemCode || '').trim().toLowerCase();
+  if(cleanId && cleanCode){
+    const exactBoth = db.items.find(x => String(x.id||'').trim()===cleanId && String(x.code||'').trim().toLowerCase()===cleanCode);
+    if(exactBoth) return exactBoth;
+  }
+  if(cleanCode){
+    const byCode = db.items.find(x => String(x.code||'').trim().toLowerCase()===cleanCode);
+    if(byCode) return byCode;
+  }
+  if(cleanId){
+    const byId = db.items.find(x => String(x.id||'').trim()===cleanId);
+    if(byId) return byId;
+  }
   return undefined;
 }
 
@@ -4968,8 +5002,8 @@ function formatRackSummaryCell(itemId,unit=''){
   return racks.map(r=>`<span class="pill info" style="margin:1px 3px 1px 0">${esc(r.rack)}: <b>${fmt(r.qty)}</b> ${esc(unit)}</span>`).join('');
 }
 
-function openItemRackDetailModal(itemId){
-  const x=itemObj(itemId);
+function openItemRackDetailModal(itemId, itemCode=''){
+  const x=resolveExactItem(itemId, itemCode);
   if(!x)return toast('Data barang tidak ditemukan');
   const totalStock=stockOf(x.id);
   const racks=rackStockMapOf(x.id);
@@ -5042,7 +5076,9 @@ function stockView(){
           <tbody>
             ${db.items.map(x=>{
               const s = cache.totalsById.get(x.id) || 0;
-              return `<tr style="cursor:pointer" title="Klik untuk melihat rincian stok per rack" onclick="openItemRackDetailModal('${x.id}')">
+              const safeIdArg = encodeURIComponent(String(x.id || ''));
+              const safeCodeArg = encodeURIComponent(String(x.code || ''));
+              return `<tr style="cursor:pointer" title="Klik untuk melihat rincian stok per rack" onclick="openItemRackDetailModal(decodeURIComponent('${safeIdArg}'), decodeURIComponent('${safeCodeArg}'))">
                 <td><b>${esc(x.code)}</b></td>
                 <td>${esc(x.name)}</td>
                 <td>${esc(buyerName(x.buyerId))}</td>
@@ -6283,7 +6319,7 @@ function paginateTable(tableId,page){const table=tableId?document.getElementById
 function exportCSV(type){let rows=[],name='wms-export.csv';if(type==='stock'){rows=[['Kode Barang','Nama Barang','Buyer','Satuan','Gudang & Rak (Qty)','Stok','Minimum'],...db.items.map(x=>{const rSummary=rackStockMapOf(x.id).filter(r=>r.qty>0).map(r=>`${r.warehouse} · ${r.rack}: ${r.qty} ${x.unit}`).join(' | ');return [x.code,x.name,buyerName(x.buyerId),x.unit,rSummary,stockOf(x.id),x.min]})];name='laporan-stok.csv'}else if(type==='items'){rows=[['Kode','Nama','Buyer','Satuan','Minimum'],...db.items.map(x=>[x.code,x.name,buyerName(x.buyerId),x.unit,x.min])];name='master-barang.csv'}else if(type==='spks'){rows=[['No SPK','No PO','Style','Buyer','Status SPK','Status Pengambilan','Warna','Size','Qty Target','Kode Item','Nama Item','Mode Butuh','Consumption','Allowance (%)','Total Butuh','Satuan']];db.spks.forEach(s=>{const mon=getSpkFulfillmentSummary(s);(s.boms||[]).forEach(b=>{const it=itemObj(b.itemId);const qOrd=getBomTargetQty(s,b.colorId,b.sizeName);const mode=b.reqMode==='MANUAL'?'MANUAL':'AUTO';rows.push([s.spkNo,s.poNo,s.style,buyerName(s.buyerId),s.status,mon.label,getSpkColorName(s,b.colorId),getSpkSizeLabel(b.sizeName),qOrd,it?.code||'',it?.name||'',mode,b.cons,b.allowance,Number(calcBomReq(qOrd,b.cons,b.allowance,b).toFixed(4)),it?.unit||''])})});name='rekap-spk-bom.csv'}else{rows=[['Tanggal','Jenis','Nomor','Kode Barang','Nama Barang','Qty','Satuan','Keterangan'],...db.transactions.map(t=>{const resolvedId=resolveTrxItemId(t);const it=itemObj(resolvedId);return [t.date,t.type,t.number,it?.code||t.itemCode||'',it?.name||itemName(resolvedId),t.qty,t.unit||it?.unit||'',t.note]})];name='transaksi-wms.csv'}let csv=rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';')).join('\r\n');download(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}),name)}
 function download(blob,name){let a=document.createElement('a'),u=URL.createObjectURL(blob);a.href=u;a.download=name;a.click();URL.revokeObjectURL(u)}
 function backup(){download(new Blob([JSON.stringify(db,null,2)],{type:'application/json'}),'backup-wms-'+new Date().toISOString().slice(0,10)+'.json')}
-function restore(e){let f=e.target.files[0];if(!f)return;let r=new FileReader();r.onload=()=>{try{let x=JSON.parse(r.result);if(!Array.isArray(x.items)||!Array.isArray(x.transactions))throw Error();const spks=Array.isArray(x.spks)?x.spks.map(normalizeSpk):[];const cuttingRequests=Array.isArray(x.cuttingRequests)?x.cuttingRequests.map(normalizeCuttingReq):[];db={...blank(),...x,spks,cuttingRequests};db.transactions=normalizeTransactionsByItemCode(db.transactions,db.items);saveDB();toast('Backup semua data berhasil dipulihkan')}catch(err){toast('File backup tidak valid')}finally{e.target.value=''}};r.readAsText(f)}
+function restore(e){let f=e.target.files[0];if(!f)return;let r=new FileReader();r.onload=()=>{try{let x=JSON.parse(r.result);if(!Array.isArray(x.items)||!Array.isArray(x.transactions))throw Error();const items=ensureUniqueItemIds(x.items);const spks=Array.isArray(x.spks)?x.spks.map(normalizeSpk):[];const cuttingRequests=Array.isArray(x.cuttingRequests)?x.cuttingRequests.map(normalizeCuttingReq):[];db={...blank(),...x,items,spks,cuttingRequests};db.transactions=normalizeTransactionsByItemCode(db.transactions,db.items);saveDB();toast('Backup semua data berhasil dipulihkan')}catch(err){toast('File backup tidak valid')}finally{e.target.value=''}};r.readAsText(f)}
 function restoreTransactionType(e,type){
   const f=e.target.files[0];if(!f)return;
   const label=type==='IN'?'Barang Masuk':'Barang Keluar';
@@ -6536,11 +6572,12 @@ function clearData(){if(confirm('PERINGATAN: seluruh data WMS di browser ini aka
 
   function hydrateDb(raw) {
     const parsed = raw && typeof raw === "object" ? raw : {};
+    const items = ensureUniqueItemIds(parsed.items);
     const spks = Array.isArray(parsed.spks) ? parsed.spks.map(normalizeSpk) : [];
     const cuttingRequests = Array.isArray(parsed.cuttingRequests)
       ? parsed.cuttingRequests.map(normalizeCuttingReq)
       : [];
-    const hydrated = { ...blank(), ...parsed, spks, cuttingRequests };
+    const hydrated = { ...blank(), ...parsed, items, spks, cuttingRequests };
     hydrated.transactions = normalizeTransactionsByItemCode(hydrated.transactions, hydrated.items);
     return hydrated;
   }
@@ -6823,7 +6860,7 @@ function clearData(){if(confirm('PERINGATAN: seluruh data WMS di browser ini aka
             if (changed && !document.getElementById("modalRoot")?.innerHTML?.trim()) {
               render();
             }
-            setDbStatus("Firebase terhubung", true);
+            setDbStatus("Firebase terhubung · Barang Masuk/Keluar terpisah", true);
           }, (err) => {
             console.error(`Firestore ${type} listener error:`, err);
             setDbStatus(`Gagal memuat ${type === "IN" ? "Barang Masuk" : "Barang Keluar"} dari Firebase`, false);
