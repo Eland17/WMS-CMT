@@ -1219,6 +1219,12 @@ function resetLoginFieldsEmpty(){
 function renderLoginModalIfNeeded(){
   const root=document.getElementById('loginRoot');
   if(!root) return;
+  // Tunggu Firebase memeriksa sesi tersimpan sebelum menampilkan halaman login.
+  if(window.wmsAuthReady===false){
+    document.body.classList.add('wms-locked');
+    root.innerHTML='';
+    return;
+  }
   if(currentUser){
     root.innerHTML='';
     document.body.classList.remove('wms-locked');
@@ -6149,7 +6155,7 @@ function clearData(){if(confirm('PERINGATAN: seluruh data WMS di browser ini aka
     setDoc,
     onSnapshot
   } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
-  import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut, createUserWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+  import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut, createUserWithEmailAndPassword, setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
   import { initializeApp as initializeSecondaryApp, deleteApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
   import { collection, getDocs, query, where, updateDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
@@ -6219,6 +6225,8 @@ function clearData(){if(confirm('PERINGATAN: seluruh data WMS di browser ini aka
   }
 
   window.wmsAuthLogin = async (username,password) => {
+    // Simpan status login di persistence lokal Firebase agar tetap aktif setelah reload.
+    await setPersistence(auth, browserLocalPersistence);
     const cleanInput = String(username||"").trim().toLowerCase();
     const candidates = await resolveCandidateEmails(cleanInput);
     let credential = null;
@@ -6320,13 +6328,22 @@ function clearData(){if(confirm('PERINGATAN: seluruh data WMS di browser ini aka
       try{ await deleteDoc(USERNAME_INDEX(cleanUname)); }catch(_){}
     }
   };
+  window.wmsAuthReady=false;
   onAuthStateChanged(auth,async (fbUser)=>{
-    if(!fbUser){ if(currentUser){currentUser=null;sessionStorage.removeItem(SESSION_KEY);localStorage.removeItem(SESSION_KEY);render();} return; }
+    if(!fbUser){
+      window.wmsAuthReady=true;
+      if(currentUser){currentUser=null;sessionStorage.removeItem(SESSION_KEY);localStorage.removeItem(SESSION_KEY);}
+      updateTopbarUserHeader();
+      renderLoginModalIfNeeded();
+      render();
+      return;
+    }
     try{
       const snap=await getDoc(USER_PROFILE(fbUser.uid));
       if(!snap.exists() || snap.data().active===false || snap.data().deleted===true){await signOut(auth);return;}
       const u=cleanProfile(fbUser.uid,snap.data());
       currentUser={...u,loginAt:new Date().toISOString()};
+      window.wmsAuthReady=true;
       const remembered=!!localStorage.getItem(SESSION_KEY);setCurrentSession(currentUser,remembered);
       page=getFirstAllowedPage(currentUser);updateTopbarUserHeader();applyNavigationPermissions();render();
       if(u.role==="ADMIN") { try { saveWmsUsers(await window.wmsAuthListUsers()); render(); } catch(e){console.warn("Daftar user tidak dapat dimuat",e); } }
