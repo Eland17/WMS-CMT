@@ -1582,11 +1582,11 @@ function toast(s){const el=document.getElementById('toastRoot');el.innerHTML='<d
 function itemObj(itemIdOrCode){
   if(!itemIdOrCode) return undefined;
   const raw=String(itemIdOrCode).trim();
-  const byId=db.items.find(x=>x.id===raw);
+  const byId=db.items.find(x=>String(x.id||'').trim()===raw);
   if(byId) return byId;
   const byCode=db.items.find(x=>String(x.code||'').trim().toLowerCase()===raw.toLowerCase());
   if(byCode) return byCode;
-  return db.items.find(x=>String(x.name||'').trim().toLowerCase()===raw.toLowerCase());
+  return undefined;
 }
 
 function findItemByTypedName(typedName){
@@ -1660,12 +1660,13 @@ function rebuildStockCache(){
 
   const resolveItemIdFast = (t) => {
     if (!t) return '';
-    if (itemById.has(t.itemId)) return t.itemId;
-    const codeCand = String(t.itemCode || t.code || t.itemId || '').trim().toLowerCase();
+    const rawId = String(t.itemId || '').trim();
+    if (rawId && itemById.has(rawId)) return itemById.get(rawId).id;
+    const codeCand = String(t.itemCode || t.code || rawId || '').trim().toLowerCase();
     if (codeCand && itemByCode.has(codeCand)) return itemByCode.get(codeCand).id;
-    const nameCand = String(t.itemName || t.itemId || '').trim().toLowerCase();
+    const nameCand = String(t.itemName || '').trim().toLowerCase();
     if (nameCand && itemByName.has(nameCand)) return itemByName.get(nameCand).id;
-    return t.itemId || '';
+    return rawId;
   };
 
   const resolveLocIdFast = (locVal) => {
@@ -1773,7 +1774,14 @@ function stockOf(itemId){
   return cache.totalsById.get(canonicalId) || 0;
 }
 
-function itemName(itemId){return itemObj(itemId)?.name||'-'}
+function itemName(itemIdOrTrx){
+  if(!itemIdOrTrx) return '-';
+  if(typeof itemIdOrTrx === 'object'){
+    const it = itemObj(resolveTrxItemId(itemIdOrTrx));
+    return it?.name || itemIdOrTrx.itemName || '-';
+  }
+  return itemObj(itemIdOrTrx)?.name || '-';
+}
 function buyerObj(buyerIdOrCode){
   if(!buyerIdOrCode) return undefined;
   const raw=String(buyerIdOrCode).trim();
@@ -3161,10 +3169,11 @@ function openCuttingDetailModal(reqId){
   openModal(`Detail Request Cutting · ${esc(r.reqNo)}`,body,'Tutup',closeModal,{wide:true,hideCancel:true});
 }
 
-function deleteCuttingRequest(reqId){
+async function deleteCuttingRequest(reqId){
   if(confirm('Hapus request material cutting ini?')){
     db.cuttingRequests=(db.cuttingRequests||[]).filter(x=>x.id!==reqId);
     saveDB();
+    if(typeof window.flushDBToFirestore==='function') await window.flushDBToFirestore();
     toast('Request cutting dihapus');
   }
 }
@@ -3751,10 +3760,11 @@ function saveSpkModal(){
   toast('SPK & kebutuhan BOM berhasil disimpan');
 }
 
-function deleteSpk(spkId){
+async function deleteSpk(spkId){
   if(confirm('Hapus data SPK ini?')){
     db.spks=db.spks.filter(s=>s.id!==spkId);
     saveDB();
+    if(typeof window.flushDBToFirestore==='function') await window.flushDBToFirestore();
     toast('SPK dihapus');
   }
 }
@@ -4047,30 +4057,32 @@ function openIssuePerItemModal(){
 }
 
 async function deleteTransaction(trxId){
-  const trx=db.transactions.find(t=>t.id===trxId);
+  const cleanId = String(trxId || '').trim();
+  if(!cleanId) return;
+  const trx=db.transactions.find(t=>String(t?.id||'').trim()===cleanId);
   if(!trx) return;
   const label = trx.type==='IN' ? 'Barang Masuk' : 'Barang Keluar';
-  if(!confirm(`Hapus transaksi ${label} (${trx.number} · ${itemName(resolveTrxItemId(trx))} · ${fmt(trx.qty)} ${trx.unit})?`)) return;
+  const resolvedId = resolveTrxItemId(trx);
+  const affectedItem = itemObj(resolvedId);
+  const itemLabel = affectedItem ? `${affectedItem.code} - ${affectedItem.name}` : itemName(resolvedId);
+  if(!confirm(`Hapus transaksi ${label} (${trx.number} · ${itemLabel} · ${fmt(trx.qty)} ${trx.unit||affectedItem?.unit||''})?`)) return;
 
-  // Hapus dari database lokal terlebih dahulu, lalu paksa sinkronisasi sekarang.
-  // Jangan hanya mengandalkan debounce saveDB (250 ms), karena halaman bisa
-  // ditutup/berpindah sebelum pengiriman ke Firestore selesai.
-  db.transactions=db.transactions.filter(t=>t.id!==trxId);
+  db.transactions=db.transactions.filter(t=>t && String(t.id||'').trim()!==cleanId);
   saveDB();
 
   if(typeof window.flushDBToFirestore==='function'){
     const synced = await window.flushDBToFirestore();
     if(synced){
-      toast(`Transaksi ${label} berhasil dihapus dari perangkat dan Firebase`);
+      toast(`Transaksi ${label} (${itemLabel}) berhasil dihapus dari perangkat dan Firebase`);
     }else{
-      toast(`Transaksi ${label} dihapus di perangkat. Firebase belum menerima perubahan; data lokal akan dicoba sinkron ulang saat koneksi tersedia.`);
+      toast(`Transaksi ${label} (${itemLabel}) dihapus di perangkat. Firebase belum menerima perubahan; data lokal akan dicoba sinkron ulang saat koneksi tersedia.`);
     }
   }else{
-    toast(`Transaksi ${label} dihapus di perangkat. Sinkronisasi Firebase belum siap.`);
+    toast(`Transaksi ${label} (${itemLabel}) dihapus di perangkat. Sinkronisasi Firebase belum siap.`);
   }
 }
 
-function deleteTransfer(trxId){
+async function deleteTransfer(trxId){
   const trx=db.transactions.find(t=>t.id===trxId && t.type==='MOVE');
   if(!trx) return toast('Data transfer rack tidak ditemukan');
   const resolvedId=resolveTrxItemId(trx);
@@ -4085,6 +4097,7 @@ function deleteTransfer(trxId){
       db.items=db.items.map(x=>x.id===it.id?{...x,locId:nextPrimaryLoc}:x);
     }
     saveDB();
+    if(typeof window.flushDBToFirestore==='function') await window.flushDBToFirestore();
     toast('Transfer rack berhasil dihapus');
   }
 }
@@ -5077,7 +5090,7 @@ function getStockCardRowsData(itemId, dateFrom='', dateTo=''){
   const normTo = normalizeStockCardDateKey(dateTo);
   const allMovements = db.transactions
     .map((t, idx) => ({ t, idx, sortDate: normalizeStockCardDateKey(t?.date) }))
-    .filter(entry => resolveTrxItemId(entry.t) === x.id && entry.t.type !== 'MOVE')
+    .filter(entry => entry.t && entry.t.id && resolveTrxItemId(entry.t) === x.id && entry.t.type !== 'MOVE')
     .sort((a, b) => {
       if(a.sortDate !== b.sortDate){
         if(!a.sortDate) return 1;
@@ -5426,8 +5439,8 @@ async function deleteSelectedStockCardTransactions(){
 
   if (!confirm(`Hapus ${targets.length} transaksi terpilih dari Kartu Stok? Saldo dan stok barang akan otomatis dihitung ulang.`)) return;
 
-  const idSet = new Set(targets.map(t => t.id));
-  db.transactions = db.transactions.filter(t => !idSet.has(t.id));
+  const idSet = new Set(targets.map(t => String(t.id || '').trim()));
+  db.transactions = db.transactions.filter(t => t && !idSet.has(String(t.id || '').trim()));
   saveDB();
 
   if (typeof window.flushDBToFirestore === 'function') {
@@ -5538,7 +5551,7 @@ function openItem(itemId=''){
     }
   );
 }
-function deleteItem(i){if(db.transactions.some(t=>resolveTrxItemId(t)===i))return toast('Tidak dapat menghapus: barang sudah memiliki transaksi');if(confirm('Hapus master barang ini?')){db.items=db.items.filter(x=>x.id!==i);saveDB()}}
+async function deleteItem(i){if(db.transactions.some(t=>resolveTrxItemId(t)===i))return toast('Tidak dapat menghapus: barang sudah memiliki transaksi');if(confirm('Hapus master barang ini?')){db.items=db.items.filter(x=>x.id!==i);saveDB();if(typeof window.flushDBToFirestore==='function')await window.flushDBToFirestore()}}
 function openBuyer(bid=''){let x=db.buyers.find(i=>i.id===bid)||{code:'',name:'',note:''};openModal(bid?'Edit Buyer':'Tambah Buyer',`<div class="form-grid"><div class="field wide"><label>Nama Buyer *</label><input id="bName" value="${esc(x.name)}" placeholder="Contoh: KURABO"></div><div class="field wide"><label>Keterangan</label><input id="bNote" value="${esc(x.note)}" placeholder="Catatan buyer"></div></div>`,'Simpan Buyer',()=>{const name=bName.value.trim();if(!name)return toast('Nama Buyer wajib diisi');const code=(x.code||'').trim().toUpperCase();let o={id:bid||id('BUY'),code,name,note:bNote.value.trim()};if(bid)db.buyers=db.buyers.map(x=>x.id===bid?o:x);else db.buyers.push(o);closeModal();saveDB();toast('Data Buyer tersimpan')})}
 function openLocation(lid=''){let x=db.locations.find(i=>i.id===lid)||{name:'',rack:''};openModal(lid?'Edit Lokasi':'Tambah Lokasi',`<div class="form-grid"><div class="field"><label>Nama Gudang</label><input id="lName" value="${esc(x.name)}"></div><div class="field"><label>Kode Rack</label><input id="lRack" value="${esc(x.rack)}"></div></div>`,'Simpan Lokasi',()=>{if(!lName.value.trim()||!lRack.value.trim())return toast('Nama gudang dan rack wajib diisi');let o={id:lid||id('LOC'),name:lName.value.trim(),rack:lRack.value.trim()};if(lid)db.locations=db.locations.map(x=>x.id===lid?o:x);else db.locations.push(o);closeModal();saveDB()})}
 
@@ -6179,7 +6192,7 @@ async function scanOpnameImageFile(ev){
     toast('Gagal membaca barcode dari gambar: '+(err?.message||'tidak dikenali'));
   }
 }
-function del(table,i){if(confirm('Hapus data ini?')){db[table]=db[table].filter(x=>x.id!==i);saveDB()}}
+async function del(table,i){if(confirm('Hapus data ini?')){db[table]=db[table].filter(x=>x.id!==i);saveDB();if(typeof window.flushDBToFirestore==='function')await window.flushDBToFirestore()}}
 function filterTable(id,q){let v=q.toLowerCase();document.querySelectorAll('#'+id+' tbody tr').forEach(r=>r.dataset.match=String(r.innerText.toLowerCase().includes(v)));paginateTable(id,1)}
 function filterDate(id,v){document.querySelectorAll('#'+id+' tbody tr').forEach(r=>r.dataset.match=String(!v||r.cells[0]?.innerText===v));paginateTable(id,1)}
 function filterBuyer(id,v){document.querySelectorAll('#'+id+' tbody tr').forEach(r=>r.dataset.match=String(!v||r.cells[2]?.innerText===v));paginateTable(id,1)}
@@ -6415,6 +6428,7 @@ function clearData(){if(confirm('PERINGATAN: seluruh data WMS di browser ini aka
       const u=cleanProfile(fbUser.uid,snap.data());
       currentUser={...u,loginAt:new Date().toISOString()};
       window.wmsAuthReady=true;
+      initFirestoreSync();
       const remembered=!!localStorage.getItem(SESSION_KEY);setCurrentSession(currentUser,remembered);
       page=getFirstAllowedPage(currentUser);updateTopbarUserHeader();applyNavigationPermissions();render();
       if(u.role==="ADMIN") { try { saveWmsUsers(await window.wmsAuthListUsers()); render(); } catch(e){console.warn("Daftar user tidak dapat dimuat",e); } }
@@ -6547,13 +6561,16 @@ function clearData(){if(confirm('PERINGATAN: seluruh data WMS di browser ini aka
   // Fungsi ini menunggu antrean setDoc ketiga dokumen sampai berhasil/gagal.
   window.flushDBToFirestore = async function () {
     if (!navigator.onLine) {
-      setDbStatus("Offline · Data import tersimpan lokal", false);
+      setDbStatus("Offline · Data tersimpan lokal", false);
       return false;
     }
     clearTimeout(saveTimer);
+    if (!firebaseBootstrapComplete) {
+      await initFirestoreSync();
+    }
     const revision = readRevision(LOCAL_REV_KEY) || nextRevision();
     const payload = sanitizeForFirestore(db);
-    setDbStatus("Mengirim hasil import ke Firestore...", false);
+    setDbStatus("Menyinkronkan perubahan ke Firestore...", false);
     return await pushToFirestore(payload, revision);
   };
 
@@ -6574,150 +6591,183 @@ function clearData(){if(confirm('PERINGATAN: seluruh data WMS di browser ini aka
   db = window.loadDB();
   render();
 
-  (async () => {
-    try {
-      const [snap, snapIn, snapOut] = await Promise.all([
-        getDoc(FS_DOC_REF), getDoc(FS_IN_REF), getDoc(FS_OUT_REF)
-      ]);
-      const localRevision = readRevision(LOCAL_REV_KEY);
-      const syncedRevision = readRevision(SYNCED_REV_KEY);
-      const hasUnsyncedLocalChanges = localRevision > syncedRevision;
+  let firestoreBootstrapPromise = null;
+  let firestoreListenersAttached = false;
 
-      if (hasUnsyncedLocalChanges) {
-        // Perangkat memiliki perubahan lokal yang belum mendapat konfirmasi.
-        await pushToFirestore(db, localRevision);
-      } else if (snap.exists() || snapIn.exists() || snapOut.exists()) {
-        const remoteData = snap.exists() ? (snap.data() || {}) : {};
-        const remoteDb = hydrateDb(remoteData);
-        const legacyTransactions = Array.isArray(remoteData.transactions) ? remoteData.transactions : [];
-        const incoming = snapIn.exists() && Array.isArray(snapIn.data()?.transactions)
-          ? snapIn.data().transactions : legacyTransactions.filter(t => t && t.type === "IN");
-        const outgoing = snapOut.exists() && Array.isArray(snapOut.data()?.transactions)
-          ? snapOut.data().transactions : legacyTransactions.filter(t => t && t.type === "OUT");
-        const otherTransactions = legacyTransactions.filter(t => t && t.type !== "IN" && t.type !== "OUT");
-        remoteDb.transactions = [...otherTransactions, ...incoming, ...outgoing];
-        isApplyingRemote = true;
-        try {
-          db = remoteDb;
-          localStorage.setItem(KEY, JSON.stringify(db));
-        } finally {
-          isApplyingRemote = false;
+  async function initFirestoreSync() {
+    if (firebaseBootstrapComplete) return true;
+    if (firestoreBootstrapPromise) return firestoreBootstrapPromise;
+
+    firestoreBootstrapPromise = (async () => {
+      try {
+        const [snap, snapIn, snapOut] = await Promise.all([
+          getDoc(FS_DOC_REF), getDoc(FS_IN_REF), getDoc(FS_OUT_REF)
+        ]);
+        const localRevision = readRevision(LOCAL_REV_KEY);
+        const syncedRevision = readRevision(SYNCED_REV_KEY);
+        const hasUnsyncedLocalChanges = localRevision > syncedRevision;
+
+        if (hasUnsyncedLocalChanges) {
+          // Perangkat memiliki perubahan lokal (termasuk penghapusan) yang belum tersinkron ke Firestore.
+          await pushToFirestore(sanitizeForFirestore(db), localRevision);
+        } else if (snap.exists() || snapIn.exists() || snapOut.exists()) {
+          const remoteData = snap.exists() ? (snap.data() || {}) : {};
+          const remoteDb = hydrateDb(remoteData);
+          const legacyTransactions = Array.isArray(remoteData.transactions) ? remoteData.transactions : [];
+          const incoming = snapIn.exists() && Array.isArray(snapIn.data()?.transactions)
+            ? snapIn.data().transactions : legacyTransactions.filter(t => t && t.type === "IN");
+          const outgoing = snapOut.exists() && Array.isArray(snapOut.data()?.transactions)
+            ? snapOut.data().transactions : legacyTransactions.filter(t => t && t.type === "OUT");
+          const otherTransactions = legacyTransactions.filter(t => t && t.type !== "IN" && t.type !== "OUT");
+          remoteDb.transactions = [...otherTransactions, ...incoming, ...outgoing];
+
+          // Pastikan perubahan lokal yang terjadi saat proses getDoc berjalan tidak tertimpa data lama cloud.
+          const latestLocalRevision = readRevision(LOCAL_REV_KEY);
+          if (latestLocalRevision > readRevision(SYNCED_REV_KEY)) {
+            await pushToFirestore(sanitizeForFirestore(db), latestLocalRevision);
+          } else {
+            isApplyingRemote = true;
+            try {
+              db = remoteDb;
+              markStockCacheDirty();
+              localStorage.setItem(KEY, JSON.stringify(db));
+            } finally {
+              isApplyingRemote = false;
+            }
+            render();
+            const remoteRevision = Math.max(
+              Date.parse(remoteData.updatedAt || "") || 0,
+              Date.parse(snapIn.exists() ? (snapIn.data()?.updatedAt || "") : "") || 0,
+              Date.parse(snapOut.exists() ? (snapOut.data()?.updatedAt || "") : "") || 0
+            );
+            if (remoteRevision) {
+              localStorage.setItem(LOCAL_REV_KEY, String(remoteRevision));
+              localStorage.setItem(SYNCED_REV_KEY, String(remoteRevision));
+            }
+            // Migrasi otomatis: jika data lama masih menyatu di main_data, simpan
+            // salinan transaksi IN/OUT ke dokumen masing-masing.
+            if (!snapIn.exists() || !snapOut.exists()) {
+              const migrationRevision = Math.max(remoteRevision, Date.now());
+              await pushToFirestore(sanitizeForFirestore(db), migrationRevision);
+            }
+            setDbStatus("Firebase terhubung", true);
+          }
+        } else {
+          const revision = nextRevision();
+          await pushToFirestore(sanitizeForFirestore(db), revision);
         }
-        render();
-        const remoteRevision = Math.max(
-          Date.parse(remoteData.updatedAt || "") || 0,
-          Date.parse(snapIn.exists() ? (snapIn.data()?.updatedAt || "") : "") || 0,
-          Date.parse(snapOut.exists() ? (snapOut.data()?.updatedAt || "") : "") || 0
-        );
-        if (remoteRevision) {
-          localStorage.setItem(LOCAL_REV_KEY, String(remoteRevision));
-          localStorage.setItem(SYNCED_REV_KEY, String(remoteRevision));
+
+        firebaseBootstrapComplete = true;
+        // Jika selama proses bootstrap ada penghapusan/edit baru di lokal, segera kirim sekarang.
+        await syncPendingLocalData();
+
+        if (!firestoreListenersAttached) {
+          firestoreListenersAttached = true;
+
+          onSnapshot(FS_DOC_REF, (docSnap) => {
+            if (!docSnap.exists() || docSnap.metadata.hasPendingWrites) return;
+            const remoteData = docSnap.data() || {};
+            const remoteRevision = Date.parse(remoteData.updatedAt || "") || 0;
+            const localRevisionNow = readRevision(LOCAL_REV_KEY);
+            const syncedRevisionNow = readRevision(SYNCED_REV_KEY);
+
+            // Snapshot dengan versi yang sama hanya mengonfirmasi sinkronisasi;
+            // snapshot lebih lama tidak boleh mengganti data lokal.
+            if (remoteRevision && remoteRevision <= localRevisionNow) {
+              if (remoteRevision === localRevisionNow) {
+                localStorage.setItem(SYNCED_REV_KEY, String(remoteRevision));
+                setDbStatus("Tersimpan di lokal & Firebase", true);
+              }
+              return;
+            }
+            if (localRevisionNow > syncedRevisionNow) {
+              setDbStatus("Perubahan lokal menunggu sinkronisasi Firebase...", false);
+              return;
+            }
+
+            const remoteDb = hydrateDb(remoteData);
+            // Pertahankan transaksi IN/OUT yang dikelola dokumen terpisah.
+            const splitTransactions = db.transactions.filter(t => t && (t.type === "IN" || t.type === "OUT"));
+            remoteDb.transactions = [...(remoteDb.transactions || []).filter(t => t && t.type !== "IN" && t.type !== "OUT"), ...splitTransactions];
+            isApplyingRemote = true;
+            try {
+              db = remoteDb;
+              markStockCacheDirty();
+              localStorage.setItem(KEY, JSON.stringify(db));
+              if (remoteRevision) {
+                localStorage.setItem(LOCAL_REV_KEY, String(remoteRevision));
+                localStorage.setItem(SYNCED_REV_KEY, String(remoteRevision));
+              }
+            } finally {
+              isApplyingRemote = false;
+            }
+            if (!document.getElementById("modalRoot")?.innerHTML?.trim()) {
+              render();
+            }
+            setDbStatus("Firebase terhubung · Data utama diperbarui", true);
+          }, (err) => {
+            console.error("Firestore listener error:", err);
+            setDbStatus("Firebase terputus · Data lokal tetap tersedia", false);
+          });
+
+          const attachTransactionListener = (ref, type) => onSnapshot(ref, (docSnap) => {
+            if (!docSnap.exists() || docSnap.metadata.hasPendingWrites) return;
+            const remoteData = docSnap.data() || {};
+            const remoteRevision = Date.parse(remoteData.updatedAt || "") || 0;
+            const localRevisionNow = readRevision(LOCAL_REV_KEY);
+            const syncedRevisionNow = readRevision(SYNCED_REV_KEY);
+            if (localRevisionNow > syncedRevisionNow) {
+              setDbStatus("Perubahan lokal menunggu sinkronisasi Firebase...", false);
+              return;
+            }
+            if (remoteRevision && remoteRevision < localRevisionNow) return;
+            const remoteList = Array.isArray(remoteData.transactions) ? remoteData.transactions : [];
+            const prevList = db.transactions.filter(t => t && t.type === type);
+            const nextList = remoteList.filter(t => t && t.type === type);
+            const changed = JSON.stringify(prevList) !== JSON.stringify(nextList);
+            isApplyingRemote = true;
+            try {
+              if (changed) {
+                db.transactions = db.transactions.filter(t => !t || t.type !== type).concat(nextList);
+                markStockCacheDirty();
+                localStorage.setItem(KEY, JSON.stringify(db));
+              }
+              if (remoteRevision && remoteRevision > localRevisionNow) {
+                localStorage.setItem(LOCAL_REV_KEY, String(remoteRevision));
+                localStorage.setItem(SYNCED_REV_KEY, String(remoteRevision));
+              }
+            } finally {
+              isApplyingRemote = false;
+            }
+            if (changed && !document.getElementById("modalRoot")?.innerHTML?.trim()) {
+              render();
+            }
+            setDbStatus("Firebase terhubung · Barang Masuk/Keluar terpisah", true);
+          }, (err) => {
+            console.error(`Firestore ${type} listener error:`, err);
+            setDbStatus(`Gagal memuat ${type === "IN" ? "Barang Masuk" : "Barang Keluar"} dari Firebase`, false);
+          });
+          attachTransactionListener(FS_IN_REF, "IN");
+          attachTransactionListener(FS_OUT_REF, "OUT");
         }
-        // Migrasi otomatis: jika data lama masih menyatu di main_data, simpan
-        // salinan transaksi IN/OUT ke dokumen masing-masing.
-        if (!snapIn.exists() || !snapOut.exists()) {
-          const migrationRevision = Math.max(remoteRevision, Date.now());
-          await pushToFirestore(db, migrationRevision);
-        }
-        setDbStatus("Firebase terhubung", true);
-      } else {
-        const revision = nextRevision();
-        await pushToFirestore(db, revision);
+        return true;
+      } catch (err) {
+        console.error("Firestore init error:", err);
+        const hasLocalDatabase = !!localStorage.getItem(KEY);
+        const pendingRevision = readRevision(LOCAL_REV_KEY);
+        if (hasLocalDatabase && pendingRevision <= readRevision(SYNCED_REV_KEY)) nextRevision();
+        setDbStatus("Mode lokal · Menunggu koneksi Firebase", false);
+        scheduleReconnectSync();
+        return false;
+      } finally {
+        firestoreBootstrapPromise = null;
       }
-      firebaseBootstrapComplete = true;
+    })();
 
-      onSnapshot(FS_DOC_REF, (docSnap) => {
-        if (!docSnap.exists() || docSnap.metadata.hasPendingWrites) return;
-        const remoteData = docSnap.data() || {};
-        const remoteRevision = Date.parse(remoteData.updatedAt || "") || 0;
-        const localRevisionNow = readRevision(LOCAL_REV_KEY);
-        const syncedRevisionNow = readRevision(SYNCED_REV_KEY);
+    return firestoreBootstrapPromise;
+  }
 
-        // Snapshot dengan versi yang sama hanya mengonfirmasi sinkronisasi;
-        // snapshot lebih lama tidak boleh mengganti data lokal.
-        if (remoteRevision && remoteRevision <= localRevisionNow) {
-          if (remoteRevision === localRevisionNow) {
-            localStorage.setItem(SYNCED_REV_KEY, String(remoteRevision));
-            setDbStatus("Tersimpan di lokal & Firebase", true);
-          }
-          return;
-        }
-        if (localRevisionNow > syncedRevisionNow) {
-          setDbStatus("Perubahan lokal menunggu sinkronisasi Firebase...", false);
-          return;
-        }
-
-        const remoteDb = hydrateDb(remoteData);
-        // Pertahankan transaksi IN/OUT yang dikelola dokumen terpisah.
-        const splitTransactions = db.transactions.filter(t => t && (t.type === "IN" || t.type === "OUT"));
-        remoteDb.transactions = [...(remoteDb.transactions || []).filter(t => t && t.type !== "IN" && t.type !== "OUT"), ...splitTransactions];
-        isApplyingRemote = true;
-        try {
-          db = remoteDb;
-          markStockCacheDirty();
-          localStorage.setItem(KEY, JSON.stringify(db));
-          if (remoteRevision) {
-            localStorage.setItem(LOCAL_REV_KEY, String(remoteRevision));
-            localStorage.setItem(SYNCED_REV_KEY, String(remoteRevision));
-          }
-        } finally {
-          isApplyingRemote = false;
-        }
-        if (!document.getElementById("modalRoot")?.innerHTML?.trim()) {
-          render();
-        }
-        setDbStatus("Firebase terhubung · Data utama diperbarui", true);
-      }, (err) => {
-        console.error("Firestore listener error:", err);
-        setDbStatus("Firebase terputus · Data lokal tetap tersedia", false);
-      });
-
-      const attachTransactionListener = (ref, type) => onSnapshot(ref, (docSnap) => {
-        if (!docSnap.exists() || docSnap.metadata.hasPendingWrites) return;
-        const remoteData = docSnap.data() || {};
-        const remoteRevision = Date.parse(remoteData.updatedAt || "") || 0;
-        const localRevisionNow = readRevision(LOCAL_REV_KEY);
-        const syncedRevisionNow = readRevision(SYNCED_REV_KEY);
-        if (localRevisionNow > syncedRevisionNow || (remoteRevision && remoteRevision < localRevisionNow)) return;
-        const remoteList = Array.isArray(remoteData.transactions) ? remoteData.transactions : [];
-        const prevList = db.transactions.filter(t => t && t.type === type);
-        const nextList = remoteList.filter(t => t && t.type === type);
-        const changed = JSON.stringify(prevList) !== JSON.stringify(nextList);
-        isApplyingRemote = true;
-        try {
-          if (changed) {
-            db.transactions = db.transactions.filter(t => !t || t.type !== type).concat(nextList);
-            markStockCacheDirty();
-            localStorage.setItem(KEY, JSON.stringify(db));
-          }
-          if (remoteRevision && remoteRevision > localRevisionNow) {
-            localStorage.setItem(LOCAL_REV_KEY, String(remoteRevision));
-            localStorage.setItem(SYNCED_REV_KEY, String(remoteRevision));
-          }
-        } finally {
-          isApplyingRemote = false;
-        }
-        if (changed && !document.getElementById("modalRoot")?.innerHTML?.trim()) {
-          render();
-        }
-        setDbStatus("Firebase terhubung · Barang Masuk/Keluar terpisah", true);
-      }, (err) => {
-        console.error(`Firestore ${type} listener error:`, err);
-        setDbStatus(`Gagal memuat ${type === "IN" ? "Barang Masuk" : "Barang Keluar"} dari Firebase`, false);
-      });
-      attachTransactionListener(FS_IN_REF, "IN");
-      attachTransactionListener(FS_OUT_REF, "OUT");
-    } catch (err) {
-      console.error("Firestore init error:", err);
-      // Pastikan data lokal yang sudah ada juga dianggap antrean tertunda,
-      // termasuk kasus koneksi gagal pada saat aplikasi pertama dibuka.
-      const hasLocalDatabase = !!localStorage.getItem(KEY);
-      const pendingRevision = readRevision(LOCAL_REV_KEY);
-      if (hasLocalDatabase && pendingRevision <= readRevision(SYNCED_REV_KEY)) nextRevision();
-      setDbStatus("Mode lokal · Menunggu koneksi Firebase", false);
-      scheduleReconnectSync();
-    }
-  })();
+  initFirestoreSync();
 
   let reconnectTimer = null;
   let reconnectSyncRunning = false;
