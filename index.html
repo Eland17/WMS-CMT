@@ -65,6 +65,20 @@ body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Ari
 .dash-wrap .btn.small{padding:4px 7px;font-size:10.5px}
 .dash-wrap .empty{padding:14px;font-size:11px}
 
+
+/* Dashboard: ticker Perlu Perhatian bergerak terus dari bawah ke atas */
+.dash-wrap .attention-panel{min-height:176px;overflow:hidden}
+.dash-wrap .attention-panel h3{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.dash-wrap .attention-hint{font-size:10px;font-weight:500;color:var(--muted)}
+.dash-wrap .attention-window{height:126px;overflow:hidden;position:relative}
+.dash-wrap .attention-track{display:flex!important;flex-direction:column!important;animation:attentionScrollUp 12s linear infinite!important;animation-play-state:running!important;will-change:transform}
+.dash-wrap .attention-item{box-sizing:border-box;flex:0 0 38px;min-height:38px;display:flex;align-items:center;gap:7px;padding:6px 2px;border-bottom:1px solid var(--line);font-size:11.5px}
+.dash-wrap .attention-icon{color:var(--red);flex:0 0 auto}
+.dash-wrap .attention-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.dash-wrap .attention-item .pill{flex:0 0 auto}
+@keyframes attentionScrollUp{from{transform:translateY(0)}to{transform:translateY(-25%)}}
+@media(max-width:700px){.dash-wrap .attention-panel{min-height:155px}.dash-wrap .attention-window{height:105px}.dash-wrap .attention-item{flex-basis:34px;min-height:34px;font-size:10.5px;gap:5px}.dash-wrap .attention-hint{font-size:9px}}
+
 /* Modal Full & Compact Font */
 .modal-backdrop{position:fixed;inset:0;background:#0d1c2e88;z-index:20;display:grid;place-items:center;padding:10px}.modal{background:white;width:min(960px,96vw);max-height:94vh;overflow:auto;border-radius:12px;box-shadow:0 20px 60px #0003}.modal.wide{width:min(96vw,1520px)}.modal-head,.modal-foot{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;background:white;z-index:2;gap:10px}.modal-head h3{margin:0;font-size:15px}.modal.wide .modal-head h3{font-size:14px}.modal-body{padding:14px 16px}.modal.wide .modal-body{padding:12px 15px;font-size:12px}.modal.wide .table-wrap table{font-size:11.5px}.modal.wide .table-wrap th{font-size:10px}.modal.wide .table-wrap th,.modal.wide .table-wrap td{padding:6px 8px}.modal.wide .pill{font-size:10px;padding:2px 7px}.modal-foot{border:0;border-top:1px solid var(--line);justify-content:flex-end;gap:8px;bottom:0}.close{border:0;background:none;font-size:22px;cursor:pointer;color:#667}
 .toast{position:fixed;right:20px;bottom:20px;background:#17334f;color:white;padding:12px 16px;border-radius:8px;box-shadow:0 8px 25px #0002;z-index:30;max-width:90vw}
@@ -2317,7 +2331,7 @@ function dashboardView(){
   `<div class="grid">${stat('Total Master Barang',db.items.length,'▤')}${stat('Total Stok',fmt(totalQty),'▣','green')}${stat('SPK Aktif',activeSpk,'✂','orange')}${stat('Item Stok Minimum',low,'⚠','red')}</div>
   <div class="grid">${stat('Barang Masuk',fmt(ins),'⇩','green')}${stat('Barang Keluar',fmt(outs),'⇧','orange')}${stat('Buyer Terdaftar',db.buyers.length,'♙')}${stat('Lokasi / Rack',db.locations.length,'⌖')}</div>
   <div class="two"><section class="panel"><h3>Posisi Stok per Barang</h3>${db.items.length?`<div class="chart-bars">${db.items.slice(0,8).map(x=>{const sv=stockByItem.get(x.id)||0;return `<div class="bar-col"><div class="bar" style="height:${Math.max(4,sv/max*88)}px"></div><small>${esc(x.code)}</small></div>`}).join('')}</div><div class="legend">Grafik menampilkan maksimal 8 item pertama</div>`:'<div class="empty">Belum ada master barang</div>'}</section>
-  <section class="panel"><h3>Perlu Perhatian</h3>${lowItems.map(({item:x,stock:sv})=>`<p>⚠ <b>${esc(x.code)}</b> · ${esc(x.name)} <span class="pill bad">${fmt(sv)} ${esc(x.unit)}</span></p>`).join('')||'<div class="empty">Tidak ada item di bawah minimum</div>'}</section></div>
+  <section class="panel attention-panel"><h3>Perlu Perhatian <span class="attention-hint">Stok minimum · bergerak dari bawah ke atas</span></h3>${lowItems.length?`<div class="attention-window" aria-label="Daftar barang yang perlu perhatian"><div class="attention-track">${[0,1,2,3].map(()=>lowItems.map(({item:x,stock:sv})=>`<div class="attention-item"><span class="attention-icon">⚠</span><b>${esc(x.code)}</b><span class="attention-name">${esc(x.name)}</span><span class="pill bad">${fmt(sv)} ${esc(x.unit)}</span></div>`).join('')).join('')}</div></div>`:'<div class="empty">Tidak ada item di bawah minimum</div>'}</section></div>
   <section class="panel"><div class="panel-head"><h3>Transaksi Terbaru</h3><button class="btn small" onclick="nav('reports')">Lihat laporan</button></div>${transactionTable(recent)}</section>`+
   `</div>`;
 }
@@ -6860,7 +6874,7 @@ function clearData(){if(confirm('PERINGATAN: seluruh data WMS di browser ini aka
             if (changed && !document.getElementById("modalRoot")?.innerHTML?.trim()) {
               render();
             }
-            setDbStatus("Firebase terhubung", true);
+            setDbStatus("Firebase terhubung · Barang Masuk/Keluar terpisah", true);
           }, (err) => {
             console.error(`Firestore ${type} listener error:`, err);
             setDbStatus(`Gagal memuat ${type === "IN" ? "Barang Masuk" : "Barang Keluar"} dari Firebase`, false);
