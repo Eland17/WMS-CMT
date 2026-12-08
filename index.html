@@ -39,6 +39,17 @@ body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Ari
 .wms-combo-opt-sub{font-size:10.5px;color:#64748b}
 .wms-combo-empty{padding:10px;text-align:center;color:#8a98aa;font-size:11.5px}
 
+/* Dashboard: persentase jumlah material per buyer */
+.buyer-share-list{display:flex;flex-direction:column;gap:13px;max-height:235px;overflow:auto;padding:2px 3px 2px 0}
+.buyer-share-row{display:flex;flex-direction:column;gap:5px}
+.buyer-share-label{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:11.5px}
+.buyer-share-label b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.buyer-share-label span{flex:0 0 auto;color:var(--muted);font-size:10.5px;font-variant-numeric:tabular-nums}
+.buyer-share-track{height:10px;background:#edf2f7;border-radius:99px;overflow:hidden}
+.buyer-share-fill{height:100%;border-radius:99px;min-width:0;transition:width .25s ease}
+.buyer-share-panel .legend{line-height:1.5}
+body.dark-mode .buyer-share-track{background:#25344b}
+@media(max-width:700px){.buyer-share-list{max-height:210px}.buyer-share-label{font-size:10.5px}.buyer-share-label span{font-size:9.5px}}
 /* Dashboard Compact Fit Styling */
 .dash-wrap{font-size:13px;line-height:1.4}
 .dash-wrap .page-head{margin-bottom:12px;gap:10px}
@@ -2324,13 +2335,33 @@ function dashboardView(){
 
   const activeSpk = db.spks.filter(s => s.status !== 'SELESAI').length;
   const recent = [...db.transactions].sort((a,b) => (b.date||'').localeCompare(a.date||'') || (num(b.created)-num(a.created))).slice(0, 7);
-  const max = maxStock;
+  // Persentase dihitung dari jumlah master material yang terdaftar pada masing-masing buyer.
+  const buyerMaterialCounts = new Map();
+  db.items.forEach(it => {
+    const key = String(it.buyerId || '').trim() || '__NO_BUYER__';
+    buyerMaterialCounts.set(key, (buyerMaterialCounts.get(key) || 0) + 1);
+  });
+  const totalBuyerMaterials = db.items.length;
+  const buyerMaterialStats = [...buyerMaterialCounts.entries()]
+    .map(([id, count]) => ({
+      id,
+      name: id === '__NO_BUYER__' ? 'Tanpa Buyer' : buyerName(id),
+      count,
+      pct: totalBuyerMaterials ? count / totalBuyerMaterials * 100 : 0
+    }))
+    .sort((a,b) => b.count - a.count || a.name.localeCompare(b.name, 'id'));
+  const buyerColors = ['#1677d2','#16a36a','#e59a22','#8b5cf6','#e05252','#0891b2','#64748b','#ca6b35'];
+  const buyerBars = buyerMaterialStats.map((b,i) => `
+    <div class="buyer-share-row">
+      <div class="buyer-share-label"><b>${esc(b.name)}</b><span>${b.count} material · ${b.pct.toFixed(1).replace('.',',')}%</span></div>
+      <div class="buyer-share-track"><div class="buyer-share-fill" style="width:${Math.max(0,Math.min(100,b.pct))}%;background:${buyerColors[i % buyerColors.length]}"></div></div>
+    </div>`).join('');
 
   return `<div class="dash-wrap">`+
   head('Dashboard','Ringkasan aktivitas inventory gudang & SPK produksi')+
   `<div class="grid">${stat('Total Master Barang',db.items.length,'▤')}${stat('Total Stok',fmt(totalQty),'▣','green')}${stat('SPK Aktif',activeSpk,'✂','orange')}${stat('Item Stok Minimum',low,'⚠','red')}</div>
   <div class="grid">${stat('Barang Masuk',fmt(ins),'⇩','green')}${stat('Barang Keluar',fmt(outs),'⇧','orange')}${stat('Buyer Terdaftar',db.buyers.length,'♙')}${stat('Lokasi / Rack',db.locations.length,'⌖')}</div>
-  <div class="two"><section class="panel"><h3>Posisi Stok per Barang</h3>${db.items.length?`<div class="chart-bars">${db.items.slice(0,8).map(x=>{const sv=stockByItem.get(x.id)||0;return `<div class="bar-col"><div class="bar" style="height:${Math.max(4,sv/max*88)}px"></div><small>${esc(x.code)}</small></div>`}).join('')}</div><div class="legend">Grafik menampilkan maksimal 8 item pertama</div>`:'<div class="empty">Belum ada master barang</div>'}</section>
+  <div class="two"><section class="panel buyer-share-panel"><div class="panel-head"><h3>Persentase Jumlah Material per Buyer</h3><span class="pill info">${totalBuyerMaterials} total material</span></div>${buyerMaterialStats.length?`<div class="buyer-share-list">${buyerBars}</div><div class="legend">Persentase = jumlah master material buyer ÷ seluruh master material × 100%</div>`:'<div class="empty">Belum ada master barang</div>'}</section>
   <section class="panel attention-panel"><h3>Perlu Perhatian <span class="attention-hint">Stok minimum · bergerak dari bawah ke atas</span></h3>${lowItems.length?`<div class="attention-window" aria-label="Daftar barang yang perlu perhatian"><div class="attention-track">${[0,1,2,3].map(()=>lowItems.map(({item:x,stock:sv})=>`<div class="attention-item"><span class="attention-icon">⚠</span><b>${esc(x.code)}</b><span class="attention-name">${esc(x.name)}</span><span class="pill bad">${fmt(sv)} ${esc(x.unit)}</span></div>`).join('')).join('')}</div></div>`:'<div class="empty">Tidak ada item di bawah minimum</div>'}</section></div>
   <section class="panel"><div class="panel-head"><h3>Transaksi Terbaru</h3><button class="btn small" onclick="nav('reports')">Lihat laporan</button></div>${transactionTable(recent)}</section>`+
   `</div>`;
