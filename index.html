@@ -3062,7 +3062,7 @@ function renderCuttingRequestModal(initialBuild=false){
         <option value="DISETUJUI" ${draftCuttingReq.status==='DISETUJUI'?'selected':''}>DISETUJUI</option>
       </select>
     </div>
-    <div class="field wide"><label>Catatan Cutting</label><input id="crNote" value="${esc(draftCuttingReq.note)}" placeholder="Alokasi style..."></div>
+    <div class="field wide"><label>Catatan Cutting</label><input id="crNote" value="${esc(draftCuttingReq.note)}" placeholder="Marker / potong batch / catatan..."></div>
   </div>
 
   <div class="sub-card">
@@ -3105,7 +3105,7 @@ function renderCuttingRequestModal(initialBuild=false){
               <td id="cr_stock_${ln.id}" class="num" style="color:${enough?'var(--green)':'var(--red)'};font-weight:700">${fmt(stok)}</td>
               <td><input id="cr_qty_${ln.id}" type="number" min="0" step="any" value="${num(ln.requestQty)}"></td>
               <td id="cr_unit_${ln.id}">${esc(ln.unit||'-')}</td>
-              <td><input id="cr_note_${ln.id}" value="${esc(ln.note||'')}" placeholder="roll..."></td>
+              <td><input id="cr_note_${ln.id}" value="${esc(ln.note||'')}" placeholder="Batch / roll..."></td>
               <td><button type="button" class="btn small danger" onclick="removeCuttingLine('${ln.id}')">×</button></td>
             </tr>`;
           }).join('')||'<tr><td colspan="8" class="empty">Tidak ada item request. Klik <b>＋ Tambah Item Manual</b> atau pilih SPK dengan BOM.</td></tr>'}
@@ -4332,8 +4332,40 @@ function itemsView(){
   return `<div class="master-page">`+head(
     'Master Barang',
     'Kelola kode, nama, satuan, Buyer dan batas minimum stok',
-    `<button class="btn" onclick="downloadItemImportTemplate()">↓ Template Excel</button><button class="btn success" onclick="openItemExcelImport()">↑ Import Excel</button><button class="btn success" onclick="openMultiItemModal()">＋ Multi Input Barang</button><button class="btn primary" onclick="openItem()">＋ Tambah Barang</button>`
+    `<button class="btn" onclick="exportMasterItemsExcel()">↓ Export Excel</button><button class="btn" onclick="exportCSV('items')">↓ Export CSV</button><button class="btn" onclick="downloadItemImportTemplate()">↓ Template Excel</button><button class="btn success" onclick="openItemExcelImport()">↑ Import Excel</button><button class="btn success" onclick="openMultiItemModal()">＋ Multi Input Barang</button><button class="btn primary" onclick="openItem()">＋ Tambah Barang</button>`
   ) + `<section class="panel"><div class="toolbar"><input id="itemSearch" placeholder="Cari kode / nama barang..." oninput="filterTable('itemTable',this.value)"></div><div class="table-wrap"><table id="itemTable" data-paginate="15"><thead><tr><th>Kode Barang</th><th>Nama Barang</th><th>Buyer</th><th>Satuan</th><th class="num">Min. Stok</th><th>Aksi</th></tr></thead><tbody>${db.items.map(x=>`<tr><td><b>${esc(x.code)}</b></td><td>${esc(x.name)}</td><td>${esc(buyerName(x.buyerId))}</td><td>${esc(x.unit)}</td><td class="num">${fmt(x.min)}</td><td><button class="btn small" onclick="openItem('${x.id}')">Edit</button> <button class="btn small danger" onclick="deleteItem('${x.id}')">Hapus</button></td></tr>`).join('')||'<tr><td colspan="6" class="empty">Belum ada data barang</td></tr>'}</tbody></table></div></section></div>`;
+}
+
+function exportMasterItemsExcel(){
+  if(!db.items.length) return toast('Belum ada data Master Barang untuk di-export');
+  const q = String(document.getElementById('itemSearch')?.value || '').trim().toLowerCase();
+  const list = q
+    ? db.items.filter(x => (`${x.code||''} ${x.name||''} ${buyerName(x.buyerId)} ${x.unit||''}`).toLowerCase().includes(q))
+    : db.items;
+  if(!list.length) return toast('Tidak ada data Master Barang yang cocok dengan filter');
+
+  const today = new Date().toISOString().slice(0,10);
+  if(typeof XLSX !== 'undefined'){
+    const rows = [
+      ['Kode Barang','Nama Barang','Buyer','Satuan','Min. Stok','Gudang / Rack Default'],
+      ...list.map(x => [
+        x.code || '',
+        x.name || '',
+        buyerName(x.buyerId) === '-' ? '' : buyerName(x.buyerId),
+        x.unit || '',
+        num(x.min),
+        x.locId ? `${locName(x.locId)} / ${rackCode(x.locId)}` : ''
+      ])
+    ];
+    const ws = XLSX.utils.aoa_to_sheet(rows);
+    ws['!cols'] = [{wch:18},{wch:36},{wch:22},{wch:12},{wch:14},{wch:22}];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Master Barang');
+    XLSX.writeFile(wb, `Master_Barang_${today}.xlsx`);
+    toast(`${list.length} item Master Barang berhasil di-export ke Excel`);
+  }else{
+    exportCSV('items');
+  }
 }
 
 // Import Master Barang dari Excel: Kode Barang, Nama Barang, Buyer, Satuan.
