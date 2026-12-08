@@ -3105,7 +3105,7 @@ function renderCuttingRequestModal(initialBuild=false){
               <td id="cr_stock_${ln.id}" class="num" style="color:${enough?'var(--green)':'var(--red)'};font-weight:700">${fmt(stok)}</td>
               <td><input id="cr_qty_${ln.id}" type="number" min="0" step="any" value="${num(ln.requestQty)}"></td>
               <td id="cr_unit_${ln.id}">${esc(ln.unit||'-')}</td>
-              <td><input id="cr_note_${ln.id}" value="${esc(ln.note||'')}" placeholder="Batch / roll..."></td>
+              <td><input id="cr_note_${ln.id}" value="${esc(ln.note||'')}" placeholder="roll..."></td>
               <td><button type="button" class="btn small danger" onclick="removeCuttingLine('${ln.id}')">×</button></td>
             </tr>`;
           }).join('')||'<tr><td colspan="8" class="empty">Tidak ada item request. Klik <b>＋ Tambah Item Manual</b> atau pilih SPK dengan BOM.</td></tr>'}
