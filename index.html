@@ -2897,19 +2897,20 @@ function approveCuttingRequest(reqId){
 let draftCuttingReq=null;
 
 function openCuttingRequestModal(presetSpkId='', editReqId=''){
-  if(!db.spks.length) return toast('Belum ada SPK terdaftar. Buat SPK & BOM terlebih dahulu.');
   const existing=(db.cuttingRequests||[]).find(x=>x.id===editReqId);
   if(existing){
     draftCuttingReq=normalizeCuttingReq(JSON.parse(JSON.stringify(existing)));
   }else{
-    const firstSpk=db.spks.find(s=>s.id===presetSpkId) || db.spks[0];
+    // SPK bersifat opsional: request Cutting boleh dibuat mandiri.
+    const firstSpk=presetSpkId ? db.spks.find(s=>s.id===presetSpkId) : null;
     draftCuttingReq={
       id:'',
       reqNo:'REQ-CUT-'+new Date().toISOString().slice(2,10).replace(/-/g,'')+'-'+((db.cuttingRequests||[]).length+1).toString().padStart(2,'0'),
       date:new Date().toISOString().slice(0,10),
-      spkId:firstSpk.id,
-      spkNo:firstSpk.spkNo,
-      style:firstSpk.style,
+      spkId:firstSpk?.id||'',
+      spkNo:firstSpk?.spkNo||'',
+      style:firstSpk?.style||'',
+      buyerId:firstSpk?.buyerId||'',
       status:'DIAJUKAN',
       note:'',
       lines:[]
@@ -2948,8 +2949,12 @@ function syncCuttingHeaderFromDom(){
   draftCuttingReq.lines=(draftCuttingReq.lines||[]).map(ln=>{
     const qEl=document.getElementById('cr_qty_'+ln.id);
     const nEl=document.getElementById('cr_note_'+ln.id);
+    const comboId='cr_combo_'+ln.id;
+    const selectedItemId=wmsCombos[comboId] ? getComboValue(comboId) : ln.itemId;
+    const selectedItem=itemObj(selectedItemId);
     return {
       ...ln,
+      ...(selectedItem ? {itemId:selectedItem.id,code:selectedItem.code,name:selectedItem.name,unit:selectedItem.unit} : {}),
       requestQty: qEl ? num(qEl.value) : ln.requestQty,
       note: nEl ? nEl.value : ln.note
     };
@@ -2958,14 +2963,19 @@ function syncCuttingHeaderFromDom(){
 
 function onCuttingSpkChange(autoReloadLines=true){
   syncCuttingHeaderFromDom();
-  const spk=db.spks.find(s=>s.id===draftCuttingReq.spkId) || db.spks[0];
+  const spk=db.spks.find(s=>s.id===draftCuttingReq.spkId);
   if(spk){
     draftCuttingReq.spkId=spk.id;
     draftCuttingReq.spkNo=spk.spkNo;
     draftCuttingReq.style=spk.style;
-    if(autoReloadLines){
-      draftCuttingReq.lines=buildCuttingLinesFromSpk(spk, true);
-    }
+    draftCuttingReq.buyerId=spk.buyerId||'';
+    if(autoReloadLines) draftCuttingReq.lines=buildCuttingLinesFromSpk(spk, true);
+  }else{
+    draftCuttingReq.spkId='';
+    draftCuttingReq.spkNo='';
+    draftCuttingReq.style='';
+    draftCuttingReq.buyerId='';
+    if(autoReloadLines) draftCuttingReq.lines=[];
   }
   renderCuttingRequestModal(false);
 }
@@ -2987,13 +2997,12 @@ function reloadCuttingLines(mode){
 function addManualCuttingLine(){
   syncCuttingHeaderFromDom();
   if(!db.items.length) return toast('Master Barang masih kosong');
-  const first=db.items[0];
   draftCuttingReq.lines.push({
     id:id('CRLINE'),
-    itemId:first.id,
-    code:first.code,
-    name:first.name,
-    unit:first.unit,
+    itemId:'',
+    code:'',
+    name:'',
+    unit:'',
     reqBomQty:0,
     alreadyTaken:0,
     remainingSpk:0,
@@ -3006,13 +3015,21 @@ function addManualCuttingLine(){
 
 function onManualCuttingItemChange(lineId, itemId){
   const ln=(draftCuttingReq.lines||[]).find(x=>x.id===lineId);
+  if(!ln) return;
   const it=itemObj(itemId);
-  if(!ln || !it) return;
-  ln.itemId=it.id;
-  ln.code=it.code;
-  ln.name=it.name;
-  ln.unit=it.unit;
-  renderCuttingRequestModal(false);
+  if(it){
+    ln.itemId=it.id; ln.code=it.code; ln.name=it.name; ln.unit=it.unit;
+  }else{
+    ln.itemId=''; ln.code=''; ln.name=''; ln.unit='';
+  }
+  const unitEl=document.getElementById('cr_unit_'+lineId);
+  if(unitEl) unitEl.textContent=it?.unit||'-';
+  const stockEl=document.getElementById('cr_stock_'+lineId);
+  if(stockEl){
+    const stok=it?stockOf(it.id):0;
+    stockEl.textContent=fmt(stok);
+    stockEl.style.color=stok>=num(ln.requestQty)?'var(--green)':'var(--red)';
+  }
 }
 
 function removeCuttingLine(lineId){
@@ -3022,7 +3039,7 @@ function removeCuttingLine(lineId){
 }
 
 function renderCuttingRequestModal(initialBuild=false){
-  const spk=db.spks.find(s=>s.id===draftCuttingReq.spkId) || db.spks[0];
+  const spk=db.spks.find(s=>s.id===draftCuttingReq.spkId);
   if(spk && initialBuild && (!draftCuttingReq.lines || !draftCuttingReq.lines.length)){
     draftCuttingReq.lines=buildCuttingLinesFromSpk(spk, true);
   }
@@ -3031,10 +3048,12 @@ function renderCuttingRequestModal(initialBuild=false){
   <div class="form-grid">
     <div class="field"><label>No. Request Cutting *</label><input id="crNo" value="${esc(draftCuttingReq.reqNo)}"></div>
     <div class="field"><label>Tanggal Request *</label><input id="crDate" type="date" value="${esc(draftCuttingReq.date)}"></div>
-    <div class="field"><label>Pilih SPK *</label>
+    <div class="field"><label>Pilih SPK (Opsional)</label>
       <select id="crSpk" onchange="onCuttingSpkChange(true)">
+        <option value="" ${!draftCuttingReq.spkId?'selected':''}>Tanpa SPK / Request Mandiri</option>
         ${db.spks.map(s=>`<option value="${s.id}" ${s.id===draftCuttingReq.spkId?'selected':''}>${esc(s.spkNo)} · Style ${esc(s.style)} (${fmt(calcSpkTotalOrder(s))} pcs)</option>`).join('')}
       </select>
+      <small class="muted">Kosongkan pilihan ini jika request Cutting tidak terkait SPK. Tambahkan material secara manual.</small>
     </div>
     <div class="field"><label>Status Awal</label>
       <select id="crStatus">
@@ -3050,8 +3069,8 @@ function renderCuttingRequestModal(initialBuild=false){
     <div class="sub-card-head">
       <b>Daftar Material yang Di-Request Cutting (${(draftCuttingReq.lines||[]).length} Item)</b>
       <div style="display:flex;gap:6px;flex-wrap:wrap">
-        <button type="button" class="btn small primary" onclick="reloadCuttingLines('REM')">Ambil Sisa SPK</button>
-        <button type="button" class="btn small" onclick="reloadCuttingLines('REQ')">Isi = Kebutuhan BOM</button>
+        <button type="button" class="btn small primary" onclick="reloadCuttingLines('REM')" ${spk?'':'disabled title="Pilih SPK untuk mengambil sisa SPK"'}>Ambil Sisa SPK</button>
+        <button type="button" class="btn small" onclick="reloadCuttingLines('REQ')" ${spk?'':'disabled title="Pilih SPK untuk mengambil kebutuhan BOM"'}>Isi = Kebutuhan BOM</button>
         <button type="button" class="btn small" onclick="reloadCuttingLines('ZERO')">Reset = 0</button>
         <button type="button" class="btn small" onclick="addManualCuttingLine()">＋ Tambah Item Manual</button>
       </div>
@@ -3074,18 +3093,18 @@ function renderCuttingRequestModal(initialBuild=false){
           ${(draftCuttingReq.lines||[]).map(ln=>{
             const stok=stockOf(ln.itemId);
             const enough=stok>=num(ln.requestQty);
-            const isManualLine=ln.reqBomQty===0 && ln.remainingSpk===0 && ln.alreadyTaken===0;
+            const isManualLine=!spk || (ln.reqBomQty===0 && ln.remainingSpk===0 && ln.alreadyTaken===0);
             return `<tr>
               <td>
                 ${isManualLine
-                  ? `<select onchange="onManualCuttingItemChange('${ln.id}',this.value)">${itemOptions(ln.itemId)}</select>`
+                  ? `<div id="cr_combo_${ln.id}" style="min-width:280px;width:100%"></div>`
                   : `<b>${esc(ln.code)}</b> · ${esc(ln.name)}`}
               </td>
               <td class="num">${fmt(ln.reqBomQty)}</td>
               <td class="num" style="color:var(--blue);font-weight:700">${fmt(ln.remainingSpk)}</td>
-              <td class="num" style="color:${enough?'var(--green)':'var(--red)'};font-weight:700">${fmt(stok)}</td>
+              <td id="cr_stock_${ln.id}" class="num" style="color:${enough?'var(--green)':'var(--red)'};font-weight:700">${fmt(stok)}</td>
               <td><input id="cr_qty_${ln.id}" type="number" min="0" step="any" value="${num(ln.requestQty)}"></td>
-              <td>${esc(ln.unit||'-')}</td>
+              <td id="cr_unit_${ln.id}">${esc(ln.unit||'-')}</td>
               <td><input id="cr_note_${ln.id}" value="${esc(ln.note||'')}" placeholder="Batch / roll..."></td>
               <td><button type="button" class="btn small danger" onclick="removeCuttingLine('${ln.id}')">×</button></td>
             </tr>`;
@@ -3096,24 +3115,40 @@ function renderCuttingRequestModal(initialBuild=false){
   </div>`;
 
   openModal(draftCuttingReq.id?'Edit Request Material Cutting':'Buat Request Material Cutting',body,'Simpan Request',saveCuttingRequestModal,{wide:true});
+
+  // Gunakan komponen searchable combo yang sama persis dengan input Barang Masuk.
+  const materialOptions=itemComboOptions();
+  (draftCuttingReq.lines||[]).forEach(ln=>{
+    const isManualLine=!spk || (ln.reqBomQty===0 && ln.remainingSpk===0 && ln.alreadyTaken===0);
+    if(!isManualLine) return;
+    const comboId='cr_combo_'+ln.id;
+    mountSearchableCombo(comboId,{
+      options:materialOptions,
+      value:ln.itemId,
+      placeholder:'Ketik kode / nama material...',
+      onChange:val=>onManualCuttingItemChange(ln.id,val)
+    });
+  });
 }
 
 function saveCuttingRequestModal(){
   syncCuttingHeaderFromDom();
   if(!draftCuttingReq.reqNo.trim()) return toast('No. Request Cutting wajib diisi');
   const spk=db.spks.find(s=>s.id===draftCuttingReq.spkId);
-  if(!spk) return toast('Pilih SPK terlebih dahulu');
+  // SPK opsional; jika dipilih, simpan referensi SPK. Jika tidak, request tetap sah.
 
+  const invalidTyped=(draftCuttingReq.lines||[]).some(ln=>!ln.itemId && String(ln.code||'').trim() && num(ln.requestQty)>0);
+  if(invalidTyped) return toast('Pilih item material dari daftar Master Barang (kode · nama)');
   const activeLines=(draftCuttingReq.lines||[]).filter(ln=>ln.itemId && num(ln.requestQty)>0);
   if(!activeLines.length) return toast('Isi Qty Request lebih dari 0 pada minimal 1 item');
 
   const record={
     ...draftCuttingReq,
     reqNo:draftCuttingReq.reqNo.trim(),
-    spkId:spk.id,
-    spkNo:spk.spkNo,
-    style:spk.style,
-    buyerId:spk.buyerId||'',
+    spkId:spk?.id||'',
+    spkNo:spk?.spkNo||'',
+    style:spk?.style||'',
+    buyerId:spk?.buyerId||draftCuttingReq.buyerId||'',
     lines:activeLines.map(x=>({...x,issuedQty:num(x.issuedQty)}))
   };
 
