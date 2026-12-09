@@ -4511,6 +4511,195 @@ async function deleteTransaction(trxId, expectedItemCode = ''){
   }
 }
 
+
+function openEditTransaction(trxId){
+  const cleanId = String(trxId || '').trim();
+  const trx = db.transactions.find(t => t && String(t.id || '').trim() === cleanId && (t.type === 'IN' || t.type === 'OUT'));
+  if(!trx) return toast('Data transaksi tidak ditemukan');
+
+  const isIn = trx.type === 'IN';
+  const label = isIn ? 'Barang Masuk' : 'Barang Keluar';
+  const resolvedItemId = resolveTrxItemId(trx);
+  const currentItem = itemObj(resolvedItemId);
+  const currentLocId = resolveLocId(trx.locId || currentItem?.locId || (db.locations[0]?.id || ''));
+  const currentBuyerId = trx.buyerId || currentItem?.buyerId || '';
+  const currentSpkId = trx.spkId || '';
+  const activeSpks = db.spks.filter(s => String(s.status || '').toUpperCase() !== 'SELESAI' || s.id === currentSpkId);
+
+  const body = `
+    <div class="form-grid">
+      <div class="field">
+        <label>Tanggal ${label} *</label>
+        <input id="etDate" type="date" value="${esc(trx.date || new Date().toISOString().slice(0,10))}">
+      </div>
+      <div class="field">
+        <label>No. Transaksi *</label>
+        <input id="etNumber" value="${esc(trx.number || '')}" placeholder="No. Dokumen">
+      </div>
+      <div class="field wide">
+        <label>Barang * (Ketik Kode / Nama atau Pilih Dropdown)</label>
+        <div id="etItemCombo"></div>
+      </div>
+      <div class="field">
+        <label>Buyer</label>
+        <select id="etBuyer">${buyerOptions(currentBuyerId)}</select>
+      </div>
+      <div class="field">
+        <label>Gudang / Rack</label>
+        <select id="etLoc">${locOptions(currentLocId)}</select>
+      </div>
+      <div class="field">
+        <label>Qty ${isIn ? 'Masuk' : 'Keluar'} *</label>
+        <input id="etQty" type="number" min="0.0001" step="any" value="${num(trx.qty)}">
+      </div>
+      <div class="field">
+        <label>Satuan</label>
+        <input id="etUnit" readonly value="${esc(trx.unit || currentItem?.unit || '')}" style="background:#f8fafc">
+      </div>
+      ${!isIn ? `
+      <div class="field wide">
+        <label>Referensi SPK (Opsional)</label>
+        <select id="etSpk">
+          <option value="">- Tanpa Referensi SPK -</option>
+          ${activeSpks.map(s => `<option value="${s.id}" ${s.id === currentSpkId ? 'selected' : ''}>${esc(s.spkNo)} · Style ${esc(s.style)} (${fmt(calcSpkTotalOrder(s))} pcs)</option>`).join('')}
+        </select>
+      </div>` : ''}
+      <div class="field wide">
+        <label>Keterangan</label>
+        <input id="etNote" value="${esc(trx.note || '')}" placeholder="Catatan / SJ / PO / Style & Warna...">
+      </div>
+      <div class="field wide">
+        <small id="etStockHint" class="muted"></small>
+      </div>
+    </div>
+  `;
+
+  openModal(`Edit Transaksi ${label} · ${esc(trx.number || '')}`, body, 'Simpan Perubahan', () => saveEditedTransaction(cleanId));
+
+  mountSearchableCombo('etItemCombo', {
+    options: itemComboOptions(),
+    value: resolvedItemId,
+    placeholder: 'Ketik kode / nama barang...',
+    onChange: val => onEditTrxItemChange(val, cleanId)
+  });
+  onEditTrxItemChange(resolvedItemId, cleanId, true);
+}
+
+function onEditTrxItemChange(newItemId, trxId, initialLoad = false){
+  const trx = db.transactions.find(t => t && String(t.id || '').trim() === String(trxId || '').trim());
+  const it = itemObj(newItemId);
+  const unitEl = document.getElementById('etUnit');
+  const buyerEl = document.getElementById('etBuyer');
+  const locEl = document.getElementById('etLoc');
+  const hintEl = document.getElementById('etStockHint');
+
+  if(unitEl) unitEl.value = it?.unit || '';
+  if(!initialLoad && it){
+    if(buyerEl && it.buyerId) buyerEl.value = it.buyerId;
+    if(locEl && it.locId) locEl.value = resolveLocId(it.locId);
+  }
+  if(hintEl && it && trx){
+    const curStock = stockOf(it.id);
+    const sameItem = resolveTrxItemId(trx) === it.id;
+    const oldQty = num(trx.qty);
+    let maxAllowedNote = '';
+    if(trx.type === 'IN'){
+      const minNeeded = sameItem ? Math.max(0, oldQty - curStock) : 0;
+      maxAllowedNote = `Stok aktual ${it.code}: <b>${fmt(curStock)} ${esc(it.unit)}</b>` + (minNeeded > 0 ? ` · Qty masuk minimal agar stok tidak minus: <b>${fmt(minNeeded)} ${esc(it.unit)}</b>` : '');
+    } else {
+      const avail = sameItem ? (curStock + oldQty) : curStock;
+      maxAllowedNote = `Stok tersedia untuk transaksi ini: <b>${fmt(avail)} ${esc(it.unit)}</b>`;
+    }
+    hintEl.innerHTML = maxAllowedNote;
+  }
+}
+
+async function saveEditedTransaction(trxId){
+  const cleanId = String(trxId || '').trim();
+  const idx = db.transactions.findIndex(t => t && String(t.id || '').trim() === cleanId);
+  if(idx < 0) return toast('Data transaksi tidak ditemukan');
+
+  const oldTrx = db.transactions[idx];
+  const isIn = oldTrx.type === 'IN';
+  const label = isIn ? 'Barang Masuk' : 'Barang Keluar';
+
+  const newDate = String(document.getElementById('etDate')?.value || '').trim();
+  const newNumber = String(document.getElementById('etNumber')?.value || '').trim();
+  const newItemId = getComboValue('etItemCombo');
+  const newItem = itemObj(newItemId);
+  const newQty = num(document.getElementById('etQty')?.value);
+  const newBuyerId = String(document.getElementById('etBuyer')?.value || '').trim();
+  const newLocId = resolveLocId(document.getElementById('etLoc')?.value || '');
+  const newNote = String(document.getElementById('etNote')?.value || '').trim();
+  const newSpkId = !isIn ? String(document.getElementById('etSpk')?.value || '').trim() : '';
+
+  if(!newDate) return toast('Tanggal transaksi wajib diisi');
+  if(!newNumber) return toast('No. Transaksi wajib diisi');
+  if(!newItem) return toast('Pilih barang yang valid dari daftar Master Barang');
+  if(newQty <= 0) return toast('Qty harus lebih dari 0');
+
+  const oldItemId = resolveTrxItemId(oldTrx);
+  const oldQty = num(oldTrx.qty);
+
+  // Validasi agar perubahan qty/item tidak menyebabkan stok minus
+  if(isIn){
+    if(oldItemId === newItem.id){
+      const projectedStock = stockOf(newItem.id) - oldQty + newQty;
+      if(projectedStock < -1e-6){
+        return toast(`Qty masuk baru terlalu kecil. Stok ${newItem.code} akan menjadi minus (${fmt(projectedStock)} ${newItem.unit})`);
+      }
+    } else {
+      if(oldItemId){
+        const oldItemStockAfter = stockOf(oldItemId) - oldQty;
+        const oldIt = itemObj(oldItemId);
+        if(oldItemStockAfter < -1e-6){
+          return toast(`Tidak bisa mengganti barang: stok item lama (${oldIt?.code || oldItemId}) akan menjadi minus (${fmt(oldItemStockAfter)})`);
+        }
+      }
+    }
+  } else {
+    const availForOut = (oldItemId === newItem.id) ? (stockOf(newItem.id) + oldQty) : stockOf(newItem.id);
+    if(newQty > availForOut + 1e-6){
+      return toast(`Stok ${newItem.code} tidak mencukupi (Maksimal keluar: ${fmt(availForOut)} ${newItem.unit})`);
+    }
+  }
+
+  const updatedTrx = {
+    ...oldTrx,
+    date: newDate,
+    number: newNumber,
+    itemId: newItem.id,
+    itemCode: newItem.code,
+    buyerId: newBuyerId || newItem.buyerId || '',
+    qty: newQty,
+    unit: newItem.unit,
+    locId: newLocId || resolveLocId(newItem.locId || ''),
+    note: newNote
+  };
+  if(!isIn){
+    updatedTrx.spkId = newSpkId;
+  }
+
+  db.transactions[idx] = updatedTrx;
+  if(isIn && updatedTrx.locId){
+    db.items = db.items.map(x => x.id === newItem.id ? { ...x, locId: updatedTrx.locId, buyerId: x.buyerId || updatedTrx.buyerId } : x);
+  }
+
+  closeModal();
+  saveDB();
+
+  if(typeof window.flushDBToFirestore === 'function'){
+    const synced = await window.flushDBToFirestore();
+    if(synced){
+      toast(`Transaksi ${label} (${newNumber}) berhasil diperbarui & tersinkron ke Firebase`);
+    } else {
+      toast(`Transaksi ${label} (${newNumber}) diperbarui di perangkat. Menunggu sinkronisasi Firebase.`);
+    }
+  } else {
+    toast(`Transaksi ${label} (${newNumber}) berhasil diperbarui`);
+  }
+}
+
 async function deleteTransfer(trxId){
   const trx=db.transactions.find(t=>t.id===trxId && t.type==='MOVE');
   if(!trx) return toast('Data transfer rack tidak ditemukan');
@@ -5340,7 +5529,7 @@ function transactionView(type){
    incoming?'Barang Masuk':'Barang Keluar',
    incoming?'Catat penerimaan material dari supplier / makloon secara multi-item':'Catat pengeluaran material berdasarkan SPK produksi atau per item',
    headBtns
- )+`<section class="panel"><div class="toolbar"><input placeholder="Cari nomor / kode / nama / style / warna..." oninput="filterTable('transTable',this.value)"><input type="date" id="dateFilter" onchange="filterDate('transTable',this.value)"></div><div class="table-wrap"><table id="transTable" data-paginate="15"><thead><tr><th>Tanggal</th><th>No. Transaksi</th><th>Kode Barang</th><th>Nama Barang</th><th>Buyer</th><th class="num">Qty</th><th>Satuan</th><th>Gudang/Rack</th><th>Keterangan</th><th>Aksi</th></tr></thead><tbody>${arr.map(t=>{const resolvedId=resolveTrxItemId(t);const it=itemObj(resolvedId);return `<tr><td>${esc(t.date)}</td><td>${esc(t.number)}</td><td>${esc(it?.code||t.itemCode||'-')}</td><td>${esc(it?.name||itemName(resolvedId))}</td><td>${esc(buyerName(t.buyerId||it?.buyerId))}</td><td class="num">${fmt(t.qty)}</td><td>${esc(t.unit||it?.unit||'-')}</td><td>${esc(locName(t.locId||it?.locId))}</td><td>${esc(t.note)}</td><td><button class="btn small danger" onclick="deleteTransaction('${t.id}')">Hapus</button></td></tr>`}).join('')||'<tr><td colspan="10" class="empty">Belum ada transaksi</td></tr>'}</tbody></table></div></section></div>`;
+ )+`<section class="panel"><div class="toolbar"><input placeholder="Cari nomor / kode / nama / style / warna..." oninput="filterTable('transTable',this.value)"><input type="date" id="dateFilter" onchange="filterDate('transTable',this.value)"></div><div class="table-wrap"><table id="transTable" data-paginate="15"><thead><tr><th>Tanggal</th><th>No. Transaksi</th><th>Kode Barang</th><th>Nama Barang</th><th>Buyer</th><th class="num">Qty</th><th>Satuan</th><th>Gudang/Rack</th><th>Keterangan</th><th>Aksi</th></tr></thead><tbody>${arr.map(t=>{const resolvedId=resolveTrxItemId(t);const it=itemObj(resolvedId);return `<tr><td>${esc(t.date)}</td><td>${esc(t.number)}</td><td>${esc(it?.code||t.itemCode||'-')}</td><td>${esc(it?.name||itemName(resolvedId))}</td><td>${esc(buyerName(t.buyerId||it?.buyerId))}</td><td class="num">${fmt(t.qty)}</td><td>${esc(t.unit||it?.unit||'-')}</td><td>${esc(locName(t.locId||it?.locId))}</td><td>${esc(t.note)}</td><td><button class="btn small" onclick="openEditTransaction('${t.id}')">Edit</button> <button class="btn small danger" onclick="deleteTransaction('${t.id}')">Hapus</button></td></tr>`}).join('')||'<tr><td colspan="10" class="empty">Belum ada transaksi</td></tr>'}</tbody></table></div></section></div>`;
 }
 
 function transactionTable(arr){return `<div class="table-wrap"><table><thead><tr><th>Tanggal</th><th>Jenis</th><th>No. Transaksi</th><th>Barang</th><th class="num">Qty</th><th>Satuan</th></tr></thead><tbody>${arr.map(t=>{const resolvedId=resolveTrxItemId(t);const jenisLabel=t.type==='IN'?'MASUK':t.type==='MOVE'?'PINDAH RACK':'KELUAR';const jenisCls=t.type==='IN'?'ok':t.type==='MOVE'?'info':'warn';return `<tr><td>${esc(t.date)}</td><td><span class="pill ${jenisCls}">${jenisLabel}</span></td><td>${esc(t.number)}</td><td>${esc(itemName(resolvedId))}</td><td class="num">${fmt(t.qty)}</td><td>${esc(t.unit||itemObj(resolvedId)?.unit||'-')}</td></tr>`}).join('')||'<tr><td colspan="6" class="empty">Belum ada transaksi</td></tr>'}</tbody></table></div>`}
@@ -5651,7 +5840,7 @@ function buildStockCardSheetHtml(data){
         <td class="num" style="color:${r.inQty>0?'#16845b':'#64748b'};font-weight:${r.inQty>0?'700':'400'}">${r.inQty>0 ? fmt(r.inQty) : '-'}</td>
         <td class="num" style="color:${r.outQty>0?'#c58a16':'#64748b'};font-weight:${r.outQty>0?'700':'400'}">${r.outQty>0 ? fmt(r.outQty) : '-'}</td>
         <td class="num"><b>${fmt(r.balance)}</b></td>
-        ${canDeleteTrx ? `<td class="no-print"><button type="button" class="btn small danger" onclick="deleteSingleStockCardTransaction('${esc(r.trxId)}')">Hapus</button></td>` : ''}
+        ${canDeleteTrx ? `<td class="no-print"><button type="button" class="btn small" onclick="openEditTransaction('${esc(r.trxId)}')">Edit</button> <button type="button" class="btn small danger" onclick="deleteSingleStockCardTransaction('${esc(r.trxId)}')">Hapus</button></td>` : ''}
       </tr>`).join('')
     : (openingRowHtml ? '' : `<tr><td colspan="${canDeleteTrx ? 9 : 7}" class="empty">Belum ada pergerakan stok pada periode ini</td></tr>`);
 
