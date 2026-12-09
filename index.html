@@ -5606,10 +5606,13 @@ function stockView(){
     head('Stok Barang','Satu baris per item unik · Klik baris untuk melihat rincian qty per rak',`<button class="btn" onclick="exportCSV('stock')">↓ Export Excel/CSV</button>`)+
     `<section class="panel">
       <div class="toolbar">
-        <input class="stock-search" placeholder="Cari kode / nama / kode rack..." oninput="filterTable('stockTable',this.value)">
-        <select class="stock-buyer" onchange="filterBuyer('stockTable',this.value)">
+        <input id="stockSearchInput" class="stock-search" placeholder="Cari kode / nama / kode rack..." oninput="applyStockTableFilters()">
+        <select id="stockBuyerSelect" class="stock-buyer" onchange="applyStockTableFilters()">
           <option value="">Semua Buyer</option>
-          ${sortedStockBuyers.map(x=>`<option value="${esc(buyerName(x.id))}">${esc(buyerName(x.id))}</option>`).join('')}
+          ${sortedStockBuyers.map(x=>{
+            const bLabel = buyerName(x.id);
+            return `<option value="${esc(x.id)}" data-buyer-name="${esc(bLabel)}">${esc(bLabel)}</option>`;
+          }).join('')}
         </select>
       </div>
       <div class="table-wrap">
@@ -5627,11 +5630,14 @@ function stockView(){
           <tbody>
             ${db.items.map(x=>{
               const s = cache.totalsById.get(x.id) || 0;
+              const resolvedBuyer = buyerObj(x.buyerId);
+              const buyerIdAttr = resolvedBuyer ? resolvedBuyer.id : String(x.buyerId || '').trim();
+              const buyerLabel = buyerName(x.buyerId);
               const safeIdArg = encodeURIComponent(String(x.id || ''));
               const safeCodeArg = encodeURIComponent(String(x.code || ''));
-              return `<tr style="cursor:pointer" title="Klik untuk melihat rincian stok per rack" onclick="openItemRackDetailModal(decodeURIComponent('${safeIdArg}'), decodeURIComponent('${safeCodeArg}'))">
+              return `<tr data-buyer-id="${esc(buyerIdAttr)}" data-buyer-name="${esc(buyerLabel)}" style="cursor:pointer" title="Klik untuk melihat rincian stok per rack" onclick="openItemRackDetailModal(decodeURIComponent('${safeIdArg}'), decodeURIComponent('${safeCodeArg}'))">
                 <td><b>${esc(x.code)}</b></td>
-                <td>${esc(buyerName(x.buyerId))}</td>
+                <td>${esc(buyerLabel)}</td>
                 <td>${esc(x.name)}</td>
                 <td>${esc(x.unit)}</td>
                 <td class="num"><b>${fmt(s)}</b></td>
@@ -6968,7 +6974,32 @@ async function scanOpnameImageFile(ev){
 async function del(table,i){if(confirm('Hapus data ini?')){db[table]=db[table].filter(x=>x.id!==i);saveDB();if(typeof window.flushDBToFirestore==='function')await window.flushDBToFirestore()}}
 function filterTable(id,q){let v=q.toLowerCase();document.querySelectorAll('#'+id+' tbody tr').forEach(r=>r.dataset.match=String(r.innerText.toLowerCase().includes(v)));paginateTable(id,1)}
 function filterDate(id,v){document.querySelectorAll('#'+id+' tbody tr').forEach(r=>r.dataset.match=String(!v||r.cells[0]?.innerText===v));paginateTable(id,1)}
-function filterBuyer(id,v){document.querySelectorAll('#'+id+' tbody tr').forEach(r=>r.dataset.match=String(!v||r.cells[2]?.innerText===v));paginateTable(id,1)}
+function applyStockTableFilters(){
+  const q = String(document.getElementById('stockSearchInput')?.value || '').trim().toLowerCase();
+  const buyerSel = document.getElementById('stockBuyerSelect');
+  const buyerVal = String(buyerSel?.value || '').trim();
+  const buyerOptText = buyerVal ? String(buyerSel?.selectedOptions?.[0]?.dataset?.buyerName || buyerSel?.selectedOptions?.[0]?.textContent || '').trim().toLowerCase() : '';
+  document.querySelectorAll('#stockTable tbody tr').forEach(r => {
+    if (r.querySelector('.empty')) return;
+    const textMatch = !q || r.innerText.toLowerCase().includes(q);
+    const rowBuyerId = String(r.dataset.buyerId || '').trim();
+    const rowBuyerCell = String(r.dataset.buyerName || r.cells[1]?.innerText || '').trim().toLowerCase();
+    const buyerMatch = !buyerVal || rowBuyerId === buyerVal || (buyerOptText && rowBuyerCell === buyerOptText);
+    r.dataset.match = String(textMatch && buyerMatch);
+  });
+  paginateTable('stockTable', 1);
+}
+function filterBuyer(id,v){
+  if (id === 'stockTable') { applyStockTableFilters(); return; }
+  const needle = String(v || '').trim().toLowerCase();
+  document.querySelectorAll('#'+id+' tbody tr').forEach(r => {
+    if (r.querySelector('.empty')) return;
+    const rowBuyerId = String(r.dataset.buyerId || '').trim().toLowerCase();
+    const cellBuyer = String(r.cells[1]?.innerText || '').trim().toLowerCase();
+    r.dataset.match = String(!needle || rowBuyerId === needle || cellBuyer === needle);
+  });
+  paginateTable(id, 1);
+}
 const paginationPages={};
 const paginationSizes={};
 function paginateVisibleTables(){document.querySelectorAll('table[data-paginate]').forEach(t=>paginateTable(t.id||'',paginationPages[t.id||'']||1));}
