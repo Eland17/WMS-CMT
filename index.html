@@ -5334,7 +5334,7 @@ function transactionView(type){
  const arr=db.transactions.filter(t=>t.type===type).sort((a,b)=>b.date.localeCompare(a.date)||b.created-a.created);
  const headBtns = incoming
    ? `<button class="btn" onclick="downloadTrxImportTemplate('IN')">↓ Template Excel</button><button class="btn success" onclick="openTrxExcelImport('IN')">↑ Import Excel</button><button class="btn primary" onclick="openMultiReceivingModal()">＋ Multi Input Penerimaan</button>`
-   : `<button class="btn" onclick="downloadTrxImportTemplate('OUT')">↓ Template Excel</button><button class="btn success" onclick="openTrxExcelImport('OUT')">↑ Import Excel</button><button class="btn success" onclick="openIssueBySpkModal()">✂ Pengeluaran Berdasarkan SPK</button><button class="btn primary" onclick="openIssuePerItemModal()">＋ Pengeluaran Per Item</button>`;
+   : `<button class="btn" onclick="downloadTrxImportTemplate('OUT')">↓ Template Excel</button><button class="btn success" onclick="openTrxExcelImport('OUT')">↑ Import Excel</button><button class="btn success" onclick="openIssueBySpkModal()">✂ Pengeluaran Berdasarkan SPK</button><button class="btn primary" onclick="openIssuePerItemModal()">＋ Multi Input Pengeluaran</button>`;
 
  return `<div class="transaction-page">`+head(
    incoming?'Barang Masuk':'Barang Keluar',
