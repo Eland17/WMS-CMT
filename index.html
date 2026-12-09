@@ -2843,6 +2843,7 @@ function cuttingView(){
     </div>
   </section>`;
 
+  const isCuttingUser = currentUser?.role === 'CUTTING_PPIC';
   const requestsSubPageHtml = `<section class="panel">
     <div class="panel-head">
       <h3>Daftar Request Material Cutting</h3>
@@ -2860,11 +2861,19 @@ function cuttingView(){
             <th class="num">Qty Request</th>
             <th class="num">Qty Keluar</th>
             <th>Status</th>
-            <th>Aksi</th>
+            ${isCuttingUser ? '' : '<th>Aksi</th>'}
           </tr>
         </thead>
         <tbody>
-          ${[...reqs].reverse().map(r=>{
+          ${[...reqs].sort((a,b)=>{
+            // No. Request terbesar ditampilkan paling atas; nomor 01 berada di bawah.
+            // Ambil angka urut di bagian akhir No. Request (contoh: REQ-CUT-261209-02).
+            const seqA=Number((String(a.reqNo||'').match(/(\d+)\s*$/)||[])[1]||0);
+            const seqB=Number((String(b.reqNo||'').match(/(\d+)\s*$/)||[])[1]||0);
+            if(seqA!==seqB) return seqB-seqA;
+            return String(b.date||'').localeCompare(String(a.date||'')) ||
+                   String(b.reqNo||'').localeCompare(String(a.reqNo||''));
+          }).map(r=>{
             const spk=db.spks.find(s=>s.id===r.spkId);
             const qReq=getCuttingTotalReq(r);
             const qOut=getCuttingTotalIssued(r);
@@ -2875,12 +2884,12 @@ function cuttingView(){
               <td class="num">${fmt(qReq)}</td>
               <td class="num" style="color:var(--green);font-weight:700">${fmt(qOut)}</td>
               <td>${cuttingStatusPill(r.status)}</td>
-              <td onclick="event.stopPropagation()">
+              ${isCuttingUser ? '' : `<td onclick="event.stopPropagation()">
                 ${r.status!=='SELESAI_KELUAR' && qOut<=0?`<button class="btn small" onclick="openCuttingRequestModal('${r.spkId||''}','${r.id}')">Edit</button>`:''}
                 <button class="btn small danger" onclick="deleteCuttingRequest('${r.id}')">Hapus</button>
-              </td>
+              </td>`}
             </tr>`;
-          }).join('')||'<tr><td colspan="7" class="empty">Belum ada request material cutting. Klik <b>＋ Buat Request Cutting</b> untuk memulai.</td></tr>'}
+          }).join('')||`<tr><td colspan="${isCuttingUser ? 6 : 7}" class="empty">Belum ada request material cutting. Klik <b>＋ Buat Request Cutting</b> untuk memulai.</td></tr>`}
         </tbody>
       </table>
     </div>
@@ -2917,6 +2926,7 @@ function approveCuttingRequest(reqId){
 let draftCuttingReq=null;
 
 function openCuttingRequestModal(presetSpkId='', editReqId=''){
+  if(editReqId && currentUser?.role==='CUTTING_PPIC') return toast('User Cutting tidak memiliki akses untuk mengedit request');
   const existing=(db.cuttingRequests||[]).find(x=>x.id===editReqId);
   if(existing){
     draftCuttingReq=normalizeCuttingReq(JSON.parse(JSON.stringify(existing)));
@@ -3365,6 +3375,7 @@ function openCuttingDetailModal(reqId){
 }
 
 async function deleteCuttingRequest(reqId){
+  if(currentUser?.role==='CUTTING_PPIC') return toast('User Cutting tidak memiliki akses untuk menghapus request');
   if(confirm('Hapus request material cutting ini?')){
     db.cuttingRequests=(db.cuttingRequests||[]).filter(x=>x.id!==reqId);
     saveDB();
@@ -5848,7 +5859,7 @@ function buildStockCardSheetHtml(data){
   const printedBy = currentUser?.name || 'Administrator WMS';
   const bName = buyerName(x.buyerId);
 
-  const canDeleteTrx = rows.length > 0 && (hasPageAccess('receiving') || hasPageAccess('issuing'));
+  const canDeleteTrx = rows.length > 0 && currentUser?.role !== 'CUTTING_PPIC' && (hasPageAccess('receiving') || hasPageAccess('issuing'));
   const openingRowHtml = (dateFrom || openingBal !== 0)
     ? `<tr style="background:#f8fafc">
         ${canDeleteTrx ? '<td class="no-print"></td>' : ''}
