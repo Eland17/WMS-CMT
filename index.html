@@ -6032,75 +6032,182 @@ async function deleteItem(i){if(db.transactions.some(t=>resolveTrxItemId(t)===i)
 function openBuyer(bid=''){let x=db.buyers.find(i=>i.id===bid)||{code:'',name:'',note:''};openModal(bid?'Edit Buyer':'Tambah Buyer',`<div class="form-grid"><div class="field wide"><label>Nama Buyer *</label><input id="bName" value="${esc(x.name)}" placeholder="Contoh: KURABO"></div><div class="field wide"><label>Keterangan</label><input id="bNote" value="${esc(x.note)}" placeholder="Catatan buyer"></div></div>`,'Simpan Buyer',()=>{const name=bName.value.trim();if(!name)return toast('Nama Buyer wajib diisi');const code=(x.code||'').trim().toUpperCase();let o={id:bid||id('BUY'),code,name,note:bNote.value.trim()};if(bid)db.buyers=db.buyers.map(x=>x.id===bid?o:x);else db.buyers.push(o);closeModal();saveDB();toast('Data Buyer tersimpan')})}
 function openLocation(lid=''){let x=db.locations.find(i=>i.id===lid)||{name:'',rack:''};openModal(lid?'Edit Lokasi':'Tambah Lokasi',`<div class="form-grid"><div class="field"><label>Nama Gudang</label><input id="lName" value="${esc(x.name)}"></div><div class="field"><label>Kode Rack</label><input id="lRack" value="${esc(x.rack)}"></div></div>`,'Simpan Lokasi',()=>{if(!lName.value.trim()||!lRack.value.trim())return toast('Nama gudang dan rack wajib diisi');let o={id:lid||id('LOC'),name:lName.value.trim(),rack:lRack.value.trim()};if(lid)db.locations=db.locations.map(x=>x.id===lid?o:x);else db.locations.push(o);closeModal();saveDB()})}
 
+/* ==================== MULTI INPUT BARANG KELUAR PER ITEM ==================== */
+let draftMultiOut=[];
+function makeBlankOutRow(){
+  return {tempId:id('OUTROW'),itemId:'',buyerId:'',locId:db.locations[0]?.id||'',qty:0,note:''};
+}
 function openTransaction(type){
   if(type==='IN') return openMultiReceivingModal();
-  const activeSpks = db.spks.filter(s=>String(s.status||'').toUpperCase()!=='SELESAI');
-  const spkPickerHtml = activeSpks.length
-    ? `<div class="field wide"><label>Referensi SPK (Opsional)</label><select id="tSpkRef" onchange="onManualIssueSpkRef()"><option value="">- Pengeluaran Per Item (Tanpa SPK) -</option>${activeSpks.map(s=>`<option value="${s.id}">${esc(s.spkNo)} · Style ${esc(s.style)} (${fmt(calcSpkTotalOrder(s))} pcs)</option>`).join('')}</select></div>`
-    : '';
-
-  openModal(
-    'Input Barang Keluar (Per Item)',
-    `<div class="form-grid">
-      ${spkPickerHtml}
-      <div class="field"><label>Tanggal *</label><input id="tDate" type="date" value="${new Date().toISOString().slice(0,10)}"></div>
-      <div class="field"><label>No. Transaksi</label><input id="tNumber" placeholder="Nomor dokumen"></div>
-      <div class="field wide"><label>Barang * (Ketik Nama Item / Dropdown · Buyer Otomatis Mengikuti)</label><div id="tItemCombo"></div></div>
-      <div class="field"><label>Buyer (Otomatis Mengikuti Nama Item)</label><select id="tBuyer" disabled style="background:#f1f5f9;color:#64748b;cursor:not-allowed">${buyerOptions()}</select></div>
-      <div class="field"><label>Qty *</label><input id="tQty" type="number" min="0.0001" step="any" value="0"></div>
-      <div class="field"><label>Satuan</label><input id="tUnit" readonly placeholder="Otomatis dari master"></div>
-      <div class="field"><label>Gudang / Rack</label><select id="tLoc">${locOptions()}</select></div>
-      <div class="field wide"><label>Keterangan (Style · Warna)</label><textarea id="tNote" placeholder="Otomatis terisi Style · Warna jika memilih SPK"></textarea></div>
-    </div>`,
-    'Simpan Transaksi',
-    ()=>{
-      const selectedItemVal=getComboValue('tItemCombo');
-      const typedItemText=document.querySelector('#tItemCombo .wms-combo-input')?.value||'';
-      let item=itemObj(selectedItemVal)||findItemByTypedName(typedItemText),qty=num(tQty.value);
-      if(!item||qty<=0)return toast('Pilih barang dan isi qty lebih dari 0');
-      if(stockOf(item.id)<qty-1e-6)return toast('Stok tidak mencukupi. Stok tersedia: '+fmt(stockOf(item.id)));
-      const spkRefId=document.getElementById('tSpkRef')?.value;
-      const spkObj=spkRefId ? db.spks.find(s=>s.id===spkRefId) : null;
-      let noteVal=tNote.value.trim();
-      if(spkObj){
-        const found=getSpkAggregatedItems(spkObj,'ALL','ALL').find(r=>r.item.id===item.id);
-        const colors = found?.colorNames?.length ? found.colorNames : (spkObj.colors||[]).map(c=>c.color);
-        noteVal = formatStyleColorNote(spkObj, colors) || noteVal;
+  if(!db.items.length) return toast('Master Barang masih kosong. Tambahkan Master Barang terlebih dahulu.');
+  draftMultiOut=[makeBlankOutRow()];
+  renderMultiIssueModal(new Date().toISOString().slice(0,10),'','');
+}
+function syncMultiOutFromDom(){
+  draftMultiOut=draftMultiOut.map(r=>{
+    const comboId='out_combo_'+r.tempId;
+    const valItem=wmsCombos[comboId]?getComboValue(comboId):(document.getElementById('out_item_'+r.tempId)?.value||r.itemId);
+    const it=itemObj(valItem);
+    return {
+      ...r,
+      itemId:valItem,
+      buyerId:it?.buyerId||r.buyerId||'',
+      locId:document.getElementById('out_loc_'+r.tempId)?.value||r.locId,
+      qty:num(document.getElementById('out_qty_'+r.tempId)?.value??r.qty),
+      note:document.getElementById('out_note_'+r.tempId)?.value??r.note
+    };
+  });
+}
+function addMultiOutRow(count=1){
+  syncMultiOutFromDom();
+  for(let i=0;i<count;i++) draftMultiOut.push(makeBlankOutRow());
+  renderMultiIssueModal();
+}
+function removeMultiOutRow(tempId){
+  syncMultiOutFromDom();
+  if(draftMultiOut.length<=1) return toast('Minimal harus ada 1 baris pengeluaran');
+  draftMultiOut=draftMultiOut.filter(r=>r.tempId!==tempId);
+  renderMultiIssueModal();
+}
+function multiOutItemChanged(tempId,itemId){
+  const row=draftMultiOut.find(r=>r.tempId===tempId);
+  const it=itemObj(itemId);
+  if(row){row.itemId=itemId;if(it){row.buyerId=it.buyerId||'';row.locId=resolveLocId(it.locId||row.locId||'');}}
+  const unitEl=document.getElementById('out_unit_'+tempId);
+  const buyerEl=document.getElementById('out_buyer_'+tempId);
+  const locEl=document.getElementById('out_loc_'+tempId);
+  if(unitEl) unitEl.textContent=it?.unit||'-';
+  if(buyerEl) buyerEl.value=buyerName(it?.buyerId||'');
+  if(locEl && it?.locId) locEl.value=resolveLocId(it.locId);
+  if(it){
+    const spkId=document.getElementById('outSpkRef')?.value;
+    const spk=db.spks.find(x=>x.id===spkId);
+    if(spk){
+      const found=getSpkAggregatedItems(spk,'ALL','ALL').find(x=>x.item.id===it.id);
+      const noteEl=document.getElementById('out_note_'+tempId);
+      if(noteEl && found){
+        const colors=found.colorNames?.length?found.colorNames:(spk.colors||[]).map(c=>c.color);
+        noteEl.value=formatStyleColorNote(spk,colors);
       }
-      db.transactions.push({
-        id:id('TRX'),
-        type,
-        spkId:spkObj?.id||'',
-        date:tDate.value,
-        number:tNumber.value.trim()||id('BK'),
-        itemId:item.id,
-        itemCode:item.code,
-        buyerId:item.buyerId||tBuyer.value,
-        qty,
-        unit:item.unit,
-        locId:resolveLocId(tLoc.value||item.locId||''),
-        note:noteVal,
-        created:Date.now()
-      });
-      closeModal();
-      saveDB();
-      toast('Transaksi berhasil disimpan');
     }
-  );
-
-  mountSearchableCombo('tItemCombo', {
-    options:itemComboOptions(),
-    value:'',
-    placeholder:'Ketik nama / kode barang atau klik panah...',
-    onChange:val=>{
-      const typedText=document.querySelector('#tItemCombo .wms-combo-input')?.value||'';
-      let x=itemObj(val)||findItemByTypedName(typedText);
-      document.getElementById('tUnit').value=x?.unit||'';
-      document.getElementById('tBuyer').value=x?.buyerId||'';
-      if(x?.locId) document.getElementById('tLoc').value=resolveLocId(x.locId);
-      applySpkSuggestedQty();
+  }
+}
+function onMultiOutSpkChange(){
+  syncMultiOutFromDom();
+  const spkId=document.getElementById('outSpkRef')?.value||'';
+  const spk=db.spks.find(x=>x.id===spkId);
+  const numberEl=document.getElementById('outNumber');
+  if(numberEl && spk && !numberEl.value.trim()) numberEl.value='GI-'+spk.spkNo;
+  renderMultiIssueModal();
+}
+function renderMultiIssueModal(presetDate=null,presetNum=null,presetSpk=null){
+  const dateVal=presetDate??document.getElementById('outDate')?.value??new Date().toISOString().slice(0,10);
+  const numVal=presetNum??document.getElementById('outNumber')?.value??'';
+  const spkVal=presetSpk??document.getElementById('outSpkRef')?.value??'';
+  const activeSpks=db.spks.filter(s=>String(s.status||'').toUpperCase()!=='SELESAI');
+  const body=`
+  <div class="form-grid" style="margin-bottom:10px">
+    <div class="field"><label>Tanggal Keluar *</label><input id="outDate" type="date" value="${esc(dateVal)}"></div>
+    <div class="field"><label>No. Dokumen Keluar</label><input id="outNumber" value="${esc(numVal)}" placeholder="Otomatis (BK-...) jika kosong"></div>
+    <div class="field wide"><label>Referensi SPK (Opsional)</label>
+      <select id="outSpkRef" onchange="onMultiOutSpkChange()">
+        <option value="">- Pengeluaran Per Item (Tanpa SPK) -</option>
+        ${activeSpks.map(x=>`<option value="${x.id}" ${x.id===spkVal?'selected':''}>${esc(x.spkNo)} · Style ${esc(x.style)} (${fmt(calcSpkTotalOrder(x))} pcs)</option>`).join('')}
+      </select>
+    </div>
+  </div>
+  <div class="sub-card" style="margin-top:0">
+    <div class="sub-card-head">
+      <b>Daftar Item Barang Keluar (${draftMultiOut.length} Baris)</b>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button type="button" class="btn small" onclick="addMultiOutRow(5)">＋ 5 Baris</button>
+        <button type="button" class="btn small primary" onclick="addMultiOutRow(1)">＋ Tambah Baris</button>
+      </div>
+    </div>
+    <div class="table-wrap" style="background:white">
+      <table class="mini-table">
+        <thead><tr>
+          <th style="width:36px">#</th>
+          <th style="min-width:300px">Barang * (Ketik / Dropdown)</th>
+          <th style="white-space:nowrap">Buyer</th>
+          <th style="white-space:nowrap">Gudang / Rack</th>
+          <th style="width:90px">Qty Keluar *</th>
+          <th style="width:55px">Satuan</th>
+          <th style="min-width:180px">Keterangan</th>
+          <th style="width:36px"></th>
+        </tr></thead>
+        <tbody>
+          ${draftMultiOut.map((r,idx)=>{
+            const it=itemObj(r.itemId);
+            return `<tr>
+              <td><b>${idx+1}</b></td>
+              <td><div id="out_combo_${r.tempId}"></div></td>
+              <td><input id="out_buyer_${r.tempId}" value="${esc(buyerName(it?.buyerId||r.buyerId||''))}" readonly tabindex="-1" style="width:125px;background:#f8fafc"></td>
+              <td><select id="out_loc_${r.tempId}" style="width:auto;max-width:180px">${locOptions(r.locId)}</select></td>
+              <td><input id="out_qty_${r.tempId}" type="number" min="0" step="any" value="${num(r.qty)}"></td>
+              <td id="out_unit_${r.tempId}">${esc(it?.unit||'-')}</td>
+              <td><input id="out_note_${r.tempId}" value="${esc(r.note||'')}" placeholder="Style / warna / tujuan..." style="width:190px;max-width:190px"></td>
+              <td><button type="button" class="btn small danger" onclick="removeMultiOutRow('${r.tempId}')">×</button></td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>
+    <small class="muted" style="display:block;margin-top:6px">Stok akan divalidasi berdasarkan total Qty seluruh baris untuk setiap item sebelum disimpan.</small>
+  </div>`;
+  openModal('Multi Input Barang Keluar · Per Item',body,'Simpan Pengeluaran',saveMultiIssueModal,{wide:true});
+  const spk=db.spks.find(x=>x.id===spkVal);
+  const opts=spk
+    ? getSpkAggregatedItems(spk,'ALL','ALL').map(r=>({value:r.item.id,label:formatComboItemLabel(r.item),sub:`Sisa SPK: ${fmt(r.remainingSpk)} ${r.item.unit} · Stok: ${fmt(stockOf(r.item.id))}`,searchText:`${r.item.code} ${r.item.name} ${r.variantText||''}`}))
+    : itemComboOptions();
+  draftMultiOut.forEach(r=>mountSearchableCombo('out_combo_'+r.tempId,{
+    options:opts,value:r.itemId,placeholder:spk?'Ketik item pada SPK...':'Ketik kode / nama barang...',
+    onChange:val=>multiOutItemChanged(r.tempId,val)
+  }));
+}
+function saveMultiIssueModal(){
+  syncMultiOutFromDom();
+  const dateVal=document.getElementById('outDate')?.value||new Date().toISOString().slice(0,10);
+  const docNo=document.getElementById('outNumber')?.value.trim()||id('BK');
+  const spkId=document.getElementById('outSpkRef')?.value||'';
+  const spk=db.spks.find(x=>x.id===spkId);
+  const validRows=draftMultiOut.filter(r=>r.itemId&&num(r.qty)>0);
+  if(!validRows.length) return toast('Pilih barang dan isi Qty Keluar lebih dari 0 pada minimal 1 baris');
+  const totals={};
+  validRows.forEach(r=>totals[r.itemId]=(totals[r.itemId]||0)+num(r.qty));
+  for(const [itemId,total] of Object.entries(totals)){
+    const it=itemObj(itemId);
+    if(!it) return toast('Ada item barang yang tidak valid. Periksa kembali pilihan barang.');
+    const stock=stockOf(itemId);
+    if(stock<total-1e-6) return toast(`Stok ${it.code} tidak mencukupi. Total keluar: ${fmt(total)}, stok tersedia: ${fmt(stock)}`);
+  }
+  const now=Date.now();
+  validRows.forEach((r,i)=>{
+    const it=itemObj(r.itemId);
+    if(!it) return;
+    let noteVal=String(r.note||'').trim();
+    if(spk){
+      const found=getSpkAggregatedItems(spk,'ALL','ALL').find(x=>x.item.id===it.id);
+      if(found){
+        const colors=found.colorNames?.length?found.colorNames:(spk.colors||[]).map(c=>c.color);
+        noteVal=formatStyleColorNote(spk,colors)||noteVal;
+      }
+    }
+    const chosenLoc=resolveLocId(r.locId||it.locId||'');
+    db.transactions.push({
+      id:id('TRX'),type:'OUT',spkId:spk?.id||'',
+      date:dateVal,number:docNo,itemId:it.id,itemCode:it.code,
+      buyerId:it.buyerId||r.buyerId||'',
+      qty:num(r.qty),unit:it.unit,locId:chosenLoc,
+      note:noteVal,created:now+i
+    });
+    if(chosenLoc){
+      db.items=db.items.map(x=>x.id===it.id?{...x,locId:chosenLoc}:x);
     }
   });
+  closeModal();
+  saveDB();
+  toast(`${validRows.length} item barang keluar tersimpan (${docNo})`);
 }
 
 function onManualIssueSpkRef(){
