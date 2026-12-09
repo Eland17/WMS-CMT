@@ -2608,6 +2608,13 @@ function getWarehouseReqFilterInputs(){
   };
 }
 
+let warehouseSpkSubPage='spk';
+
+function switchWarehouseSpkSubPage(sub){
+  warehouseSpkSubPage = (sub==='requests') ? 'requests' : 'spk';
+  render();
+}
+
 function warehouseSpkRequestView(){
   const spks=db.spks||[];
   const reqs=db.cuttingRequests||[];
@@ -2619,10 +2626,19 @@ function warehouseSpkRequestView(){
 
   const canProcessIssue=hasPageAccess('issuing');
   const canApproveReq=currentUser?.role==='ADMIN' || currentUser?.role==='GUDANG';
+  const isRequestsPage=warehouseSpkSubPage==='requests';
+  const tabs=`<div class="subpage-tabs" role="tablist" aria-label="Halaman Warehouse SPK dan Request Material">
+    <button type="button" role="tab" aria-selected="${!isRequestsPage}" class="subpage-tab ${!isRequestsPage?'active':''}" onclick="switchWarehouseSpkSubPage('spk')">
+      <span>📋 Page 1 · Monitoring SPK</span><span class="tab-cnt">${spks.length}</span>
+    </button>
+    <button type="button" role="tab" aria-selected="${isRequestsPage}" class="subpage-tab ${isRequestsPage?'active':''}" onclick="switchWarehouseSpkSubPage('requests')">
+      <span>📥 Page 2 · Antrean Request Material</span><span class="tab-cnt">${reqs.length}</span>
+    </button>
+  </div>`;
 
   return head(
     'Warehouse · SPK & Request Material',
-    'Tampilan operasional gudang untuk memantau kebutuhan SPK, status request material cutting, kesiapan stok, dan pengeluaran barang',
+    'Monitoring SPK dan antrean request material produksi dalam halaman terpisah',
     `${canProcessIssue?`<button class="btn success" onclick="openIssueBySpkModal()">⇧ Keluarkan Barang SPK</button>`:''}<button class="btn primary" onclick="nav('stock')">▣ Cek Stok Gudang</button>`
   )+
   `<div class="grid">
@@ -2631,9 +2647,11 @@ function warehouseSpkRequestView(){
     ${stat('Request Siap Dikeluarkan',reqApprovedReadyCount,'✓','green')}
     ${stat('Request Sudah Keluar',reqDoneCount,'⇧')}
   </div>`+
+  tabs+
+  (isRequestsPage ? (
   `<section class="panel">
     <div class="panel-head">
-      <h3>1. Antrean Request Material dari Produksi / Cutting</h3>
+      <h3>Antrean Request Material dari Produksi / Cutting</h3>
       <div class="toolbar" style="margin:0">
         <input id="whReqSearch" placeholder="Cari No. Request / SPK / Style / Catatan..." oninput="filterWarehouseReqTable(this.value, getWarehouseReqFilterInputs().st)">
         <select id="whReqStatusFilter" onchange="filterWarehouseReqTable(getWarehouseReqFilterInputs().q, this.value)">
@@ -2662,7 +2680,7 @@ function warehouseSpkRequestView(){
           </tr>
         </thead>
         <tbody>
-          ${[...reqs].reverse().map(r=>{
+          ${[...reqs].slice().sort((a,b)=>String(b.reqNo||'').localeCompare(String(a.reqNo||''),'id',{numeric:true,sensitivity:'base'})).map(r=>{
             const spk=db.spks.find(s=>s.id===r.spkId);
             const qReq=getCuttingTotalReq(r);
             const qOut=getCuttingTotalIssued(r);
@@ -2692,10 +2710,11 @@ function warehouseSpkRequestView(){
         </tbody>
       </table>
     </div>
-  </section>`+
+  </section>`
+  ) : (
   `<section class="panel">
     <div class="panel-head">
-      <h3>2. Daftar SPK & Status Pengambilan Material di Gudang</h3>
+      <h3>Daftar SPK & Status Pengambilan Material di Gudang</h3>
       <div class="toolbar" style="margin:0">
         <input id="whSpkSearch" placeholder="Cari No. SPK / PO / Style / Buyer / Warna..." oninput="filterWarehouseSpkTable(this.value, getWarehouseSpkFilterInputs().st)">
         <select id="whSpkStatusFilter" onchange="filterWarehouseSpkTable(getWarehouseSpkFilterInputs().q, this.value)">
@@ -2745,7 +2764,8 @@ function warehouseSpkRequestView(){
         </tbody>
       </table>
     </div>
-  </section>`;
+  </section>`
+  ));
 }
 
 let cuttingSubPage='spk';
