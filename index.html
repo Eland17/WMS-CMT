@@ -1133,8 +1133,8 @@ const ROLE_PERMISSIONS={
   },
   CUTTING_PPIC:{
     label:'CUTTING',
-    desc:'Hanya modul Cutting dan Stok Barang',
-    pages:['cutting','stock']
+    desc:'Hanya modul Cutting, Stok Barang, dan Kartu Stok',
+    pages:['cutting','stock','stockcard']
   },
   VIEWER:{
     label:'VIEWER',
@@ -2919,10 +2919,12 @@ function openCuttingRequestModal(presetSpkId='', editReqId=''){
   renderCuttingRequestModal(!existing);
 }
 
-function buildCuttingLinesFromSpk(spk, useRemaining=true){
+function buildCuttingLinesFromSpk(spk, qtyMode='ZERO'){
   const rows=getSpkAggregatedItems(spk, 'ALL', 'ALL');
   return rows.map(r=>{
-    const suggested = useRemaining ? r.remainingSpk : r.reqQty;
+    let suggested = 0;
+    if(qtyMode==='REM' || qtyMode===true) suggested = r.remainingSpk;
+    else if(qtyMode==='REQ' || qtyMode===false) suggested = r.reqQty;
     return {
       id:id('CRLINE'),
       itemId:r.item.id,
@@ -2969,7 +2971,7 @@ function onCuttingSpkChange(autoReloadLines=true){
     draftCuttingReq.spkNo=spk.spkNo;
     draftCuttingReq.style=spk.style;
     draftCuttingReq.buyerId=spk.buyerId||'';
-    if(autoReloadLines) draftCuttingReq.lines=buildCuttingLinesFromSpk(spk, true);
+    if(autoReloadLines) draftCuttingReq.lines=buildCuttingLinesFromSpk(spk, 'ZERO');
   }else{
     draftCuttingReq.spkId='';
     draftCuttingReq.spkNo='';
@@ -2982,14 +2984,19 @@ function onCuttingSpkChange(autoReloadLines=true){
 
 function reloadCuttingLines(mode){
   syncCuttingHeaderFromDom();
+  if(mode==='ZERO'){
+    draftCuttingReq.lines=(draftCuttingReq.lines||[]).map(ln=>({...ln,requestQty:0}));
+    renderCuttingRequestModal(false);
+    return;
+  }
   const spk=db.spks.find(s=>s.id===draftCuttingReq.spkId);
   if(!spk) return toast('Pilih SPK terlebih dahulu');
   if(mode==='ZERO'){
     draftCuttingReq.lines=(draftCuttingReq.lines||[]).map(ln=>({...ln,requestQty:0}));
   }else if(mode==='REQ'){
-    draftCuttingReq.lines=buildCuttingLinesFromSpk(spk, false);
+    draftCuttingReq.lines=buildCuttingLinesFromSpk(spk, 'REQ');
   }else{
-    draftCuttingReq.lines=buildCuttingLinesFromSpk(spk, true);
+    draftCuttingReq.lines=buildCuttingLinesFromSpk(spk, 'REM');
   }
   renderCuttingRequestModal(false);
 }
@@ -3041,7 +3048,7 @@ function removeCuttingLine(lineId){
 function renderCuttingRequestModal(initialBuild=false){
   const spk=db.spks.find(s=>s.id===draftCuttingReq.spkId);
   if(spk && initialBuild && (!draftCuttingReq.lines || !draftCuttingReq.lines.length)){
-    draftCuttingReq.lines=buildCuttingLinesFromSpk(spk, true);
+    draftCuttingReq.lines=buildCuttingLinesFromSpk(spk, 'ZERO');
   }
 
   const body=`
