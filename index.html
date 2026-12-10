@@ -6809,12 +6809,37 @@ function getStockInRackForOpname(itemId, locId){
   return 0;
 }
 
-function onOpnameItemChange(){
-  const sel=document.getElementById('oItem');
+function getOpnameComboOptions(locId=''){
+  const list=locId ? getItemsInRackForOpname(locId) : db.items;
+  return list.map(x=>{
+    const stokVal=locId ? getStockInRackForOpname(x.id, locId) : stockOf(x.id);
+    const bName=x.buyerId ? buyerName(x.buyerId) : '';
+    return {
+      value:x.id,
+      label:formatComboItemLabel(x),
+      sub:`Stok Sistem${locId?' (Rack)':''}: ${fmt(stokVal)} ${x.unit}${bName && bName!=='-' ? ' · ' + bName : ''}`,
+      searchText:`${x.code} ${x.name} ${x.unit} ${bName}`
+    };
+  });
+}
+
+function mountOpnameItemCombo(locId='', selectedItemId=''){
+  const opts=getOpnameComboOptions(locId);
+  const validVal=opts.some(o=>o.value===selectedItemId) ? selectedItemId : '';
+  mountSearchableCombo('oItemCombo', {
+    options:opts,
+    value:validVal,
+    placeholder:locId ? 'Ketik kode / nama barang di rack ini...' : 'Ketik kode / nama barang atau klik panah...',
+    onChange:val=>onOpnameItemChange(val)
+  });
+  onOpnameItemChange(validVal);
+}
+
+function onOpnameItemChange(selectedVal=null){
   const sysEl=document.getElementById('oSystem');
-  if(!sel || !sysEl) return;
-  const val=sel.value;
-  if(!val){ sysEl.value='0'; return; }
+  if(!sysEl) return;
+  const val=(selectedVal!==null && selectedVal!==undefined) ? selectedVal : getComboValue('oItemCombo');
+  if(!val){ sysEl.value='0'; sysEl.dataset.rawStock='0'; return; }
   const qty=opnameLocId ? getStockInRackForOpname(val, opnameLocId) : stockOf(val);
   sysEl.value=fmt(qty);
   sysEl.dataset.rawStock=String(qty);
@@ -6853,15 +6878,15 @@ function openOpname(){
         </div>
       </div>
       <div class="field"><label>Tanggal</label><input id="oDate" type="date" value="${new Date().toISOString().slice(0,10)}"></div>
-      <div class="field"><label>Barang</label><select id="oItem" onchange="onOpnameItemChange()"><option value="">Pilih barang</option>${itemOptions()}</select></div>
+      <div class="field"><label>Barang * (Ketik / Dropdown)</label><div id="oItemCombo"></div></div>
       <div class="field"><label>Stok Sistem</label><input id="oSystem" readonly value="0" data-raw-stock="0"></div>
       <div class="field"><label>Stok Fisik *</label><input id="oPhysical" type="number" step="any" value="0"></div>
       <div class="field wide"><label>Keterangan</label><input id="oNote"></div>
     </div>`,
     'Simpan Opname',
     ()=>{
-      let item=itemObj(oItem.value);
-      if(!item)return toast('Pilih barang');
+      let item=itemObj(getComboValue('oItemCombo'));
+      if(!item)return toast('Pilih barang terlebih dahulu');
       let system=opnameLocId ? getStockInRackForOpname(item.id, opnameLocId) : stockOf(item.id);
       let physical=num(oPhysical.value),diff=physical-system;
       const rackLabel=opnameLocId?(db.locations.find(l=>l.id===opnameLocId)?.rack||''):'';
@@ -6880,6 +6905,7 @@ function openOpname(){
       toast('Hasil opname tersimpan. Selisih: '+fmt(diff));
     }
   );
+  mountOpnameItemCombo('', '');
   document.getElementById('oRackScan')?.focus();
 }
 
@@ -6904,7 +6930,9 @@ function scanOpnameRack(scannedValue=null){
   const raw=scanInp.value.trim().toUpperCase();
   const statusEl=document.getElementById('oRackStatus');
   if(!raw){
-    if(statusEl) statusEl.textContent='Masukkan atau scan kode barcode Rack terlebih dahulu.';
+    opnameLocId='';
+    mountOpnameItemCombo('', getComboValue('oItemCombo'));
+    if(statusEl) statusEl.textContent='Filter Rack dikosongkan. Menampilkan semua barang.';
     return false;
   }
   const loc=findLocationFromBarcodeText(raw);
@@ -6915,14 +6943,7 @@ function scanOpnameRack(scannedValue=null){
   }
   opnameLocId=loc.id;
   const rackItems=getItemsInRackForOpname(loc.id);
-  const sel=document.getElementById('oItem');
-  if(sel){
-    sel.innerHTML='<option value="">Pilih barang pada '+esc(loc.rack)+'</option>'+
-      rackItems.map(i=>`<option value="${i.id}">${esc(i.code)} - ${esc(i.name)} (${fmt(getStockInRackForOpname(i.id,loc.id))} ${esc(i.unit)})</option>`).join('');
-    sel.value='';
-  }
-  const sysEl=document.getElementById('oSystem');
-  if(sysEl){ sysEl.value='0'; sysEl.dataset.rawStock='0'; }
+  mountOpnameItemCombo(loc.id, '');
   if(statusEl){
     statusEl.textContent=`Rack terdeteksi: ${loc.name} / ${loc.rack} · ${rackItems.length} barang`;
   }
