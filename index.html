@@ -5551,10 +5551,184 @@ const CODE39={ '0':'nnnwwnwnn','1':'wnnwnnnnw','2':'nnwwnnnnw','3':'wnwwnnnnn','
 function barcodeValue(loc){return 'RACK-'+String(loc.rack||'').toUpperCase().replace(/[^A-Z0-9. $/+%-]/g,'-')}
 function barcodeSVG(value){let v=String(value).toUpperCase().replace(/[^A-Z0-9. $/+%-]/g,'-'),seq='*'+v+'*',x=4,rects='';for(let ch of seq){let pat=CODE39[ch]||CODE39['-'];for(let i=0;i<9;i++){let w=pat[i]==='w'?3:1;if(i%2===0)rects+=`<rect x="${x}" y="1" width="${w}" height="32" fill="#111"/>`;x+=w}x+=1}return `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.max(110,x+4)}" height="48" viewBox="0 0 ${x+4} 48" role="img" aria-label="Barcode ${esc(v)}"><rect width="100%" height="100%" fill="white"/>${rects}</svg>`}
 function printRackBarcode(locId){printRackLabels([locId])}
-function printRackLabels(locIds){let locs=locIds.map(id=>db.locations.find(x=>x.id===id)).filter(Boolean);if(!locs.length)return toast('Pilih minimal satu Rack untuk dicetak');let w=window.open('','_blank','width=520,height=650');if(!w)return toast('Izinkan pop-up untuk mencetak label');let labels=locs.map(loc=>`<div class="label"><h2> ${esc(loc.rack)}</h2>${barcodeSVG(barcodeValue(loc))}</div>`).join('');w.document.write(`<!doctype html><html><head><title>Cetak ${locs.length} Label Rack</title><style>*{box-sizing:border-box}body{font-family:Arial;margin:0}.label{height:55mm;width:95mm;margin:0 auto 5mm;border:1px solid #bbb;padding:7mm 5mm;text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:center;page-break-after:always;break-after:page}h2{font-size:17px;margin:0 0 4px}p{margin:3px 0 7px;font-size:12px}svg{width:100%;max-width:82mm;height:30mm}@media print{@page{size:100mm 60mm;margin:2mm}.label{margin:0 auto;border:1px solid #bbb;page-break-after:always;break-after:auto}.label:last-child{page-break-after:auto;break-after:auto}}</style></head><body>${labels}<script>window.onload=()=>window.print()<\/script></body></html>`);w.document.close()}
+function printRackLabels(locIds){let locs=locIds.map(id=>db.locations.find(x=>x.id===id)).filter(Boolean);if(!locs.length)return toast('Pilih minimal satu Rack untuk dicetak');let w=window.open('','_blank','width=520,height=650');if(!w)return toast('Izinkan pop-up untuk mencetak label');let labels=locs.map(loc=>`<div class="label"><h2>RACK: ${esc(loc.rack)}</h2>${barcodeSVG(barcodeValue(loc))}</div>`).join('');w.document.write(`<!doctype html><html><head><title>Cetak ${locs.length} Label Rack</title><style>*{box-sizing:border-box}body{font-family:Arial;margin:0}.label{height:55mm;width:95mm;margin:0 auto 5mm;border:1px solid #bbb;padding:7mm 5mm;text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:center;page-break-after:always;break-after:page}h2{font-size:17px;margin:0 0 4px}p{margin:3px 0 7px;font-size:12px}svg{width:100%;max-width:82mm;height:30mm}@media print{@page{size:100mm 60mm;margin:2mm}.label{margin:0 auto;border:1px solid #bbb;page-break-after:always;break-after:auto}.label:last-child{page-break-after:auto;break-after:auto}}</style></head><body>${labels}<script>window.onload=()=>window.print()<\/script></body></html>`);w.document.close()}
 function printSelectedRackLabels(){let ids=[...document.querySelectorAll('.rack-select:checked')].map(x=>x.value);printRackLabels(ids)}
 function toggleAllRackChecks(el){document.querySelectorAll('.rack-select').forEach(x=>x.checked=el.checked)}
-function locationsView(){return head('Gudang & Rack','Pilih satu, beberapa, atau seluruh Rack untuk mencetak label barcode',`<button class="btn primary" onclick="openLocation()">＋ Tambah Lokasi</button>`)+`<section class="panel"><div class="settings-note">Centang Rack yang ingin dicetak, gunakan Cetak Rack Terpilih, atau Cetak Semua Label. Tombol Cetak Label pada setiap baris tetap tersedia untuk mencetak satu Rack.</div><div class="toolbar" style="margin-top:12px"><button class="btn primary" onclick="printSelectedRackLabels()">▣ Cetak Rack Terpilih</button><button class="btn" onclick="printRackLabels(db.locations.map(x=>x.id))">▤ Cetak Semua Label (${db.locations.length})</button></div><div class="table-wrap"><table id="locationTable" data-paginate="15"><thead><tr><th><input type="checkbox" aria-label="Pilih semua Rack" onchange="toggleAllRackChecks(this)"></th><th>Nama Gudang</th><th>Kode Rack</th><th>Barcode Rack</th><th>Jumlah Item</th><th>Aksi</th></tr></thead><tbody>${db.locations.map(x=>`<tr><td><input class="rack-select" type="checkbox" value="${x.id}" aria-label="Pilih Rack ${esc(x.rack)}"></td><td>${esc(x.name)}</td><td><b>${esc(x.rack)}</b></td><td>${barcodeSVG(barcodeValue(x))}</td><td>${db.items.filter(i=>resolveLocId(i.locId)===x.id).length}</td><td><button class="btn small primary" onclick="printRackBarcode('${x.id}')">Cetak Label</button> <button class="btn small" onclick="openLocation('${x.id}')">Edit</button> <button class="btn small danger" onclick="del('locations','${x.id}')">Hapus</button></td></tr>`).join('')||'<tr><td colspan="6" class="empty">Belum ada lokasi</td></tr>'}</tbody></table></div></section>`}
+function locationsView(){return head('Gudang & Rack','Pilih satu, beberapa, atau seluruh Rack untuk mencetak label barcode',`<button class="btn" onclick="exportLocationsExcel()">↓ Export Excel</button><button class="btn" onclick="downloadLocationImportTemplate()">↓ Template Excel</button><button class="btn success" onclick="openLocationExcelImport()">↑ Import Excel</button><button class="btn primary" onclick="openLocation()">＋ Tambah Lokasi</button>`)+`<section class="panel"><div class="settings-note">Centang Rack yang ingin dicetak, gunakan Cetak Rack Terpilih, atau Cetak Semua Label. Tombol Cetak Label pada setiap baris tetap tersedia untuk mencetak satu Rack.</div><div class="toolbar" style="margin-top:12px"><input id="locationSearch" placeholder="Cari nama gudang / kode rack..." oninput="filterTable('locationTable',this.value)"><button class="btn primary" onclick="printSelectedRackLabels()">▣ Cetak Rack Terpilih</button><button class="btn" onclick="printRackLabels(db.locations.map(x=>x.id))">▤ Cetak Semua Label (${db.locations.length})</button></div><div class="table-wrap"><table id="locationTable" data-paginate="15"><thead><tr><th><input type="checkbox" aria-label="Pilih semua Rack" onchange="toggleAllRackChecks(this)"></th><th>Nama Gudang</th><th>Kode Rack</th><th>Barcode Rack</th><th>Jumlah Item</th><th>Aksi</th></tr></thead><tbody>${db.locations.map(x=>`<tr><td><input class="rack-select" type="checkbox" value="${x.id}" aria-label="Pilih Rack ${esc(x.rack)}"></td><td>${esc(x.name)}</td><td><b>${esc(x.rack)}</b></td><td>${barcodeSVG(barcodeValue(x))}</td><td>${db.items.filter(i=>resolveLocId(i.locId)===x.id).length}</td><td><button class="btn small primary" onclick="printRackBarcode('${x.id}')">Cetak Label</button> <button class="btn small" onclick="openLocation('${x.id}')">Edit</button> <button class="btn small danger" onclick="del('locations','${x.id}')">Hapus</button></td></tr>`).join('')||'<tr><td colspan="6" class="empty">Belum ada lokasi</td></tr>'}</tbody></table></div></section>`}
+
+// Import & Export Excel untuk Gudang & Rack
+let locationExcelRows=[];
+function exportLocationsExcel(){
+  if(!db.locations.length) return toast('Belum ada data Gudang & Rack untuk di-export');
+  const q=String(document.getElementById('locationSearch')?.value||'').trim().toLowerCase();
+  const list=q
+    ? db.locations.filter(x=>(`${x.name||''} ${x.rack||''}`).toLowerCase().includes(q))
+    : db.locations;
+  if(!list.length) return toast('Tidak ada data Gudang & Rack yang cocok dengan filter');
+  const today=new Date().toISOString().slice(0,10);
+  if(typeof XLSX!=='undefined'){
+    const rows=[
+      ['Nama Gudang','Kode Rack','Barcode Rack','Jumlah Item'],
+      ...list.map(x=>[
+        x.name||'',
+        x.rack||'',
+        barcodeValue(x),
+        db.items.filter(i=>resolveLocId(i.locId)===x.id).length
+      ])
+    ];
+    const ws=XLSX.utils.aoa_to_sheet(rows);
+    ws['!cols']=[{wch:24},{wch:18},{wch:22},{wch:14}];
+    const wb=XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb,ws,'Gudang & Rack');
+    XLSX.writeFile(wb,`Gudang_dan_Rack_${today}.xlsx`);
+    toast(`${list.length} lokasi Gudang & Rack berhasil di-export ke Excel`);
+  }else{
+    const csvRows=[
+      ['Nama Gudang','Kode Rack','Barcode Rack','Jumlah Item'],
+      ...list.map(x=>[x.name||'',x.rack||'',barcodeValue(x),db.items.filter(i=>resolveLocId(i.locId)===x.id).length])
+    ];
+    const csv=csvRows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';')).join('\r\n');
+    download(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}),`Gudang_dan_Rack_${today}.csv`);
+  }
+}
+
+function downloadLocationImportTemplate(){
+  if(typeof XLSX==='undefined') return toast('Library Excel belum tersedia. Periksa koneksi internet lalu coba lagi.');
+  const ws=XLSX.utils.aoa_to_sheet([
+    ['Nama Gudang','Kode Rack'],
+    ['Gudang Utama','A-01'],
+    ['Gudang Utama','A-02'],
+    ['Gudang Aksesoris','B-01']
+  ]);
+  ws['!cols']=[{wch:26},{wch:18}];
+  const wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,ws,'Gudang & Rack');
+  XLSX.writeFile(wb,'Template_Import_Gudang_Rack.xlsx');
+}
+
+function openLocationExcelImport(){
+  locationExcelRows=[];
+  const body=`
+    <div class="settings-note" style="margin-bottom:12px">Gunakan 2 kolom dengan judul persis: <b>Nama Gudang, Kode Rack</b>. Kombinasi Nama Gudang &amp; Kode Rack yang sudah ada tidak akan diduplikasi.</div>
+    <div class="actions" style="margin-bottom:12px"><button type="button" class="btn" onclick="downloadLocationImportTemplate()">↓ Download Template Excel</button></div>
+    <div class="field"><label>Pilih File Excel (.xlsx / .xls)</label><input id="locationExcelFile" type="file" accept=".xlsx,.xls" onchange="readLocationExcelFile(event)"></div>
+    <div id="locationExcelPreview" style="margin-top:12px"><div class="empty">Belum ada file dipilih.</div></div>`;
+  openModal('Import Excel · Gudang & Rack',body,'Simpan Lokasi Valid',commitLocationExcelImport,{wide:true});
+  const saveBtn=document.getElementById('modalSave');
+  if(saveBtn) saveBtn.disabled=true;
+}
+
+function readLocationExcelFile(event){
+  const file=event.target.files?.[0];
+  if(!file) return;
+  if(typeof XLSX==='undefined'){toast('Library Excel belum tersedia. Periksa koneksi internet.');return;}
+  const reader=new FileReader();
+  reader.onload=e=>{
+    try{
+      const wb=XLSX.read(e.target.result,{type:'array'}),ws=wb.Sheets[wb.SheetNames[0]];
+      const raw=XLSX.utils.sheet_to_json(ws,{defval:'',raw:false});
+      if(!raw.length) throw new Error('File Excel tidak memiliki baris data.');
+      const norm=v=>String(v??'').trim().toLowerCase().replace(/\s+/g,' ');
+      const headers=Object.keys(raw[0]);
+      const required=['Nama Gudang','Kode Rack'];
+      const headerMap={};
+      required.forEach(h=>{
+        const found=headers.find(k=>norm(k)===norm(h));
+        if(found) headerMap[h]=found;
+      });
+      const missing=required.filter(h=>!headerMap[h]);
+      if(missing.length) throw new Error('Kolom tidak ditemukan: '+missing.join(', ')+'. Gunakan template WMS.');
+
+      const existingKeys=new Set(db.locations.map(l=>`${norm(l.name)}||${norm(l.rack)}`));
+      const seenInFile=new Set();
+
+      locationExcelRows=raw.map((r,index)=>{
+        const name=String(r[headerMap['Nama Gudang']]??'').trim();
+        const rack=String(r[headerMap['Kode Rack']]??'').trim();
+        const key=`${norm(name)}||${norm(rack)}`;
+        let status='SIAP IMPORT';
+        if(!name || !rack) status='DATA WAJIB KOSONG';
+        else if(existingKeys.has(key)) status='SUDAH ADA DI SISTEM';
+        else if(seenInFile.has(key)) status='DUPLIKAT DI FILE';
+        if(name && rack) seenInFile.add(key);
+        return {row:index+2,name,rack,status};
+      });
+      renderLocationExcelPreview();
+    }catch(err){
+      locationExcelRows=[];
+      document.getElementById('locationExcelPreview').innerHTML=`<div class="pill bad">${esc(err.message||'Gagal membaca file Excel')}</div>`;
+      const saveBtn=document.getElementById('modalSave');
+      if(saveBtn) saveBtn.disabled=true;
+    }
+  };
+  reader.onerror=()=>toast('File Excel gagal dibaca');
+  reader.readAsArrayBuffer(file);
+}
+
+function renderLocationExcelPreview(){
+  const ready=locationExcelRows.filter(x=>x.status==='SIAP IMPORT').length;
+  const skipped=locationExcelRows.length-ready;
+  const preview=locationExcelRows.slice(0,100);
+  document.getElementById('locationExcelPreview').innerHTML=`
+    <div class="actions" style="margin-bottom:9px">
+      <span class="pill ok">Siap import: ${ready}</span>
+      <span class="pill warn">Dilewati: ${skipped}</span>
+      <span class="pill info">Total baris: ${locationExcelRows.length}</span>
+    </div>
+    <div class="table-wrap" style="max-height:340px;overflow:auto">
+      <table>
+        <thead>
+          <tr>
+            <th>Baris Excel</th>
+            <th>Nama Gudang</th>
+            <th>Kode Rack</th>
+            <th>Preview Barcode</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${preview.map(x=>`<tr>
+            <td>${x.row}</td>
+            <td>${esc(x.name||'-')}</td>
+            <td><b>${esc(x.rack||'-')}</b></td>
+            <td>${x.rack?esc(barcodeValue({rack:x.rack})):'-'}</td>
+            <td>${x.status==='SIAP IMPORT'?'<span class="pill ok">SIAP IMPORT</span>':`<span class="pill warn">${esc(x.status)}</span>`}</td>
+          </tr>`).join('')}
+        </tbody>
+      </table>
+    </div>
+    ${locationExcelRows.length>100?`<p class="muted">Menampilkan 100 dari ${locationExcelRows.length} baris. Semua baris tetap diperiksa saat import.</p>`:''}`;
+  const saveBtn=document.getElementById('modalSave');
+  if(saveBtn) saveBtn.disabled=ready===0;
+}
+
+async function commitLocationExcelImport(){
+  const valid=locationExcelRows.filter(x=>x.status==='SIAP IMPORT' && x.name && x.rack);
+  if(!valid.length) return toast('Tidak ada data lokasi valid untuk diimpor');
+  const norm=v=>String(v??'').trim().toLowerCase().replace(/\s+/g,' ');
+  const existingKeys=new Set(db.locations.map(l=>`${norm(l.name)}||${norm(l.rack)}`));
+  let importedCount=0;
+  valid.forEach(x=>{
+    const key=`${norm(x.name)}||${norm(x.rack)}`;
+    if(existingKeys.has(key)) return;
+    existingKeys.add(key);
+    db.locations.push({id:id('LOC'),name:x.name,rack:x.rack});
+    importedCount++;
+  });
+  const skipped=locationExcelRows.length-importedCount;
+  closeModal();
+  saveDB();
+  if(typeof window.flushDBToFirestore==='function'){
+    const synced=await window.flushDBToFirestore();
+    if(synced){
+      toast(`${importedCount} lokasi Gudang & Rack berhasil diimpor dan tersimpan di Firebase. ${skipped} baris dilewati.`);
+    }else{
+      toast(`${importedCount} lokasi Gudang & Rack tersimpan di perangkat. Menunggu sinkronisasi Firebase.`);
+    }
+  }else{
+    toast(`${importedCount} lokasi Gudang & Rack berhasil diimpor. ${skipped} baris dilewati.`);
+  }
+}
 
 function transactionView(type){
  const incoming=type==='IN';
