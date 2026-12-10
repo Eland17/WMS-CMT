@@ -6206,6 +6206,66 @@ async function deleteSelectedStockCardTransactions(){
 }
 function opnameView(){return head('Stok Opname','Bandingkan stok sistem dengan hasil hitung fisik',`<button class="btn primary" onclick="openOpname()">＋ Input Hasil Opname</button>`)+`<section class="panel"><div class="table-wrap"><table id="opnameTable" data-paginate="15"><thead><tr><th>Tanggal</th><th>Kode Barang</th><th>Nama Barang</th><th class="num">Stok Sistem</th><th class="num">Stok Fisik</th><th class="num">Selisih</th><th>Keterangan</th></tr></thead><tbody>${db.opnames.slice().reverse().map(o=>{const resolvedId=resolveTrxItemId(o);return `<tr><td>${esc(o.date)}</td><td>${esc(itemObj(resolvedId)?.code||'-')}</td><td>${esc(itemName(resolvedId))}</td><td class="num">${fmt(o.system)}</td><td class="num">${fmt(o.physical)}</td><td class="num"><b>${fmt(o.diff)}</b></td><td>${esc(o.note)}</td></tr>`}).join('')||'<tr><td colspan="7" class="empty">Belum ada hasil opname</td></tr>'}</tbody></table></div></section>`}
 function reportsView(){return head('Laporan','Ringkasan dan export data transaksi & SPK')+`<div class="grid">${stat('Total Item',db.items.length,'▤')}${stat('Total Qty Stok',fmt(db.items.reduce((a,x)=>a+(ensureStockCache().totalsById.get(x.id)||0),0)),'▣')}${stat('Total SPK',db.spks.length,'✂')}${stat('Transaksi Keluar',db.transactions.filter(t=>t.type==='OUT').length,'⇧')}</div><section class="panel"><h3>Export Laporan</h3><div class="actions"><button class="btn" onclick="exportCSV('stock')">Stok Barang</button><button class="btn" onclick="exportCSV('transactions')">Semua Transaksi</button><button class="btn" onclick="exportCSV('items')">Master Barang</button><button class="btn" onclick="exportCSV('spks')">Rekap Semua SPK & BOM</button><button class="btn" onclick="window.print()">Cetak halaman</button></div></section>`}
+
+function getLocationRepairStats(){
+  const validIds=new Set((db.locations||[]).map(x=>String(x.id||'')));
+  const isBad=v=>{
+    const raw=String(v??'').trim();
+    if(!raw || ['-','--','null','undefined','N/A'].includes(raw.toLowerCase())) return true;
+    const resolved=resolveLocId(raw);
+    return !resolved || !validIds.has(String(resolved));
+  };
+  let itemCount=0, trxLocCount=0, trxFromCount=0;
+  (db.items||[]).forEach(x=>{if(x && isBad(x.locId)) itemCount++;});
+  (db.transactions||[]).forEach(x=>{
+    if(!x)return;
+    if(isBad(x.locId))trxLocCount++;
+    if(x.type==='MOVE' && isBad(x.fromLoc))trxFromCount++;
+  });
+  return {itemCount,trxLocCount,trxFromCount,total:itemCount+trxLocCount+trxFromCount};
+}
+async function repairMissingStockLocations(){
+  const targetId=String(document.getElementById('repairLocationTarget')?.value||'').trim();
+  const target=db.locations.find(x=>String(x.id)===targetId);
+  if(!target)return toast('Pilih lokasi tujuan yang valid');
+  const stats=getLocationRepairStats();
+  if(!stats.total)return toast('Tidak ada lokasi kosong atau tidak valid. Data tidak diubah.');
+  if(!confirm(`Akan memindahkan referensi lokasi yang kosong / "-" / sudah tidak terdaftar ke ${target.name} · ${target.rack}.\n\nMaster barang: ${stats.itemCount}\nTransaksi masuk/keluar/transfer (lokasi): ${stats.trxLocCount}\nAsal transfer: ${stats.trxFromCount}\n\nData transaksi dan jumlah qty tidak diubah. Lanjutkan?`))return;
+  // Simpan cadangan otomatis sebelum perubahan agar pemetaan dapat dipulihkan.
+  try{
+    const backupBlob=new Blob([JSON.stringify(db,null,2)],{type:'application/json'});
+    const url=URL.createObjectURL(backupBlob);
+    const a=document.createElement('a');
+    a.href=url;a.download='WMS_Backup_Sebelum_Perbaikan_Lokasi_'+new Date().toISOString().slice(0,10)+'.json';
+    document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
+  }catch(e){console.warn('Backup otomatis tidak dapat diunduh',e);}
+  const validIds=new Set((db.locations||[]).map(x=>String(x.id||'')));
+  const isBad=v=>{
+    const raw=String(v??'').trim();
+    if(!raw || ['-','--','null','undefined','N/A'].includes(raw.toLowerCase()))return true;
+    const resolved=resolveLocId(raw);
+    return !resolved || !validIds.has(String(resolved));
+  };
+  let changed=0;
+  db.items=(db.items||[]).map(x=>{
+    if(x && isBad(x.locId)){changed++;return {...x,locId:target.id};}
+    return x;
+  });
+  db.transactions=(db.transactions||[]).map(x=>{
+    if(!x)return x;
+    let next={...x};
+    if(isBad(x.locId)){next.locId=target.id;changed++;}
+    if(x.type==='MOVE' && isBad(x.fromLoc)){next.fromLoc=target.id;changed++;}
+    return next;
+  });
+  saveDB();
+  let synced=false;
+  if(typeof window.flushDBToFirestore==='function'){
+    try{synced=await window.flushDBToFirestore();}catch(e){console.error(e);}
+  }
+  toast(`Perbaikan selesai: ${changed} referensi lokasi diarahkan ke ${target.name} · ${target.rack}${synced?' dan tersinkron ke Firebase':'. Menunggu sinkronisasi Firebase'}`);
+}
+
 function settingsView(){
   const users=loadWmsUsers();
   const isAdmin=currentUser?.role==='ADMIN';
@@ -6257,7 +6317,16 @@ function settingsView(){
 
   return head('Pengaturan & Backup','Pengelolaan user, hak akses role, data aplikasi & pencadangan')+
   userPanel+
-  `<section class="panel"><h3>Database aplikasi</h3><div class="settings-note">Data disimpan lebih dahulu pada browser/perangkat (localStorage), lalu disinkronkan ke Firebase Firestore. Mencakup Master Barang, Transaksi, Request Cutting, dan SPK BOM. Gunakan Backup JSON secara berkala untuk pengamanan tambahan.</div>
+  `<section class="panel"><h3>Database aplikasi</h3><div class="settings-note">Data disimpan lebih dahulu pada browser/perangkat (localStorage), lalu disinkronkan ke Firebase Firestore. Mencakup Master Barang, Transaksi, Request Cutting, dan SPK BOM. Gunakan Backup JSON secara berkala untuk pengamanan tambahan.</div>${isAdmin?`<div class="sub-card" style="margin-top:12px;border-color:#f2d39a;background:#fffbeb">
+  <div class="sub-card-head"><b>Perbaikan Lokasi Stok Kosong / Tidak Terdaftar</b><span class="pill warn">Perlu pemeriksaan</span></div>
+  <p class="muted" style="margin:4px 0 10px">Fitur ini mengarahkan referensi lokasi yang kosong, berisi "-" atau menunjuk lokasi yang sudah dihapus ke lokasi tujuan. Jumlah stok dan histori transaksi tidak diubah. Lokasi yang masih valid tidak disentuh.</p>
+  <div class="settings-note" style="margin-bottom:10px">Terdeteksi: <b>${getLocationRepairStats().itemCount}</b> master barang · <b>${getLocationRepairStats().trxLocCount}</b> lokasi transaksi · <b>${getLocationRepairStats().trxFromCount}</b> asal transfer.</div>
+  <div class="toolbar" style="align-items:end">
+    <div class="field"><label>Lokasi tujuan (default disarankan)</label><select id="repairLocationTarget">${db.locations.map(l=>`<option value="${esc(l.id)}" ${isDefaultLocation(l)?'selected':''}>${esc(l.name)} · ${esc(l.rack)}${isDefaultLocation(l)?' (Default)':''}</option>`).join('')}</select></div>
+    <button class="btn primary" onclick="repairMissingStockLocations()">Perbaiki Lokasi Stok</button>
+  </div>
+  <small class="muted">Sebelum mengubah data, sistem akan mengunduh Backup JSON otomatis. Setelah itu perubahan disimpan ke perangkat dan disinkronkan ke Firebase.</small>
+</div>`:''}
 <div class="sub-card" style="margin-bottom:12px">
   <div class="sub-card-head">
     <b>Tampilan Tema (Mode Gelap / Terang)</b>
