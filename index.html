@@ -1540,10 +1540,31 @@ async function deleteWmsUser(userId){
   }
 }
 
+const DEFAULT_LOC={id:'LOC-001',name:'Gudang Utama',rack:'UMUM',isDefault:true};
+function isDefaultLocation(loc){
+  if(!loc) return false;
+  if(typeof loc==='string') return String(loc).trim().toUpperCase()==='LOC-001';
+  const idStr=String(loc.id||'').trim().toUpperCase();
+  const nameStr=String(loc.name||'').trim().toLowerCase();
+  const rackStr=String(loc.rack||'').trim().toUpperCase();
+  return Boolean(loc.isDefault) || idStr==='LOC-001' || (nameStr==='gudang utama' && rackStr==='UMUM');
+}
+function ensureDefaultLocation(list){
+  const arr=Array.isArray(list)?list.filter(x=>x && typeof x==='object'):[];
+  const idx=arr.findIndex(isDefaultLocation);
+  const defItem={
+    id: idx>=0 && arr[idx].id ? arr[idx].id : 'LOC-001',
+    name:'Gudang Utama',
+    rack:'UMUM',
+    isDefault:true
+  };
+  const others=arr.filter((_,i)=>i!==idx);
+  return [defItem,...others];
+}
 const blank=()=>({
   items:[],
   buyers:[],
-  locations:[{id:'LOC-001',name:'Gudang Utama',rack:'A-01'}],
+  locations:[{...DEFAULT_LOC}],
   transactions:[],
   opnames:[],
   spks:[],
@@ -1571,9 +1592,10 @@ function loadDB(){
   try{
     const parsed=JSON.parse(localStorage.getItem(KEY)||'{}');
     const items=ensureUniqueItemIds(parsed.items);
+    const locations=ensureDefaultLocation(parsed.locations);
     const spks=Array.isArray(parsed.spks)?parsed.spks.map(normalizeSpk):[];
     const cuttingRequests=Array.isArray(parsed.cuttingRequests)?parsed.cuttingRequests.map(normalizeCuttingReq):[];
-    const base={...blank(),...parsed,items,spks,cuttingRequests};
+    const base={...blank(),...parsed,items,locations,spks,cuttingRequests};
     base.transactions=normalizeTransactionsByItemCode(base.transactions, base.items);
     return base;
   }catch(e){return blank()}
@@ -5554,181 +5576,7 @@ function printRackBarcode(locId){printRackLabels([locId])}
 function printRackLabels(locIds){let locs=locIds.map(id=>db.locations.find(x=>x.id===id)).filter(Boolean);if(!locs.length)return toast('Pilih minimal satu Rack untuk dicetak');let w=window.open('','_blank','width=520,height=650');if(!w)return toast('Izinkan pop-up untuk mencetak label');let labels=locs.map(loc=>`<div class="label"><h2>RACK: ${esc(loc.rack)}</h2>${barcodeSVG(barcodeValue(loc))}</div>`).join('');w.document.write(`<!doctype html><html><head><title>Cetak ${locs.length} Label Rack</title><style>*{box-sizing:border-box}body{font-family:Arial;margin:0}.label{height:55mm;width:95mm;margin:0 auto 5mm;border:1px solid #bbb;padding:7mm 5mm;text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:center;page-break-after:always;break-after:page}h2{font-size:17px;margin:0 0 4px}p{margin:3px 0 7px;font-size:12px}svg{width:100%;max-width:82mm;height:30mm}@media print{@page{size:100mm 60mm;margin:2mm}.label{margin:0 auto;border:1px solid #bbb;page-break-after:always;break-after:auto}.label:last-child{page-break-after:auto;break-after:auto}}</style></head><body>${labels}<script>window.onload=()=>window.print()<\/script></body></html>`);w.document.close()}
 function printSelectedRackLabels(){let ids=[...document.querySelectorAll('.rack-select:checked')].map(x=>x.value);printRackLabels(ids)}
 function toggleAllRackChecks(el){document.querySelectorAll('.rack-select').forEach(x=>x.checked=el.checked)}
-function locationsView(){return head('Gudang & Rack','Pilih satu, beberapa, atau seluruh Rack untuk mencetak label barcode',`<button class="btn" onclick="exportLocationsExcel()">↓ Export Excel</button><button class="btn" onclick="downloadLocationImportTemplate()">↓ Template Excel</button><button class="btn success" onclick="openLocationExcelImport()">↑ Import Excel</button><button class="btn primary" onclick="openLocation()">＋ Tambah Lokasi</button>`)+`<section class="panel"><div class="settings-note">Centang Rack yang ingin dicetak, gunakan Cetak Rack Terpilih, atau Cetak Semua Label. Tombol Cetak Label pada setiap baris tetap tersedia untuk mencetak satu Rack.</div><div class="toolbar" style="margin-top:12px"><input id="locationSearch" placeholder="Cari nama gudang / kode rack..." oninput="filterTable('locationTable',this.value)"><button class="btn primary" onclick="printSelectedRackLabels()">▣ Cetak Rack Terpilih</button><button class="btn" onclick="printRackLabels(db.locations.map(x=>x.id))">▤ Cetak Semua Label (${db.locations.length})</button></div><div class="table-wrap"><table id="locationTable" data-paginate="15"><thead><tr><th><input type="checkbox" aria-label="Pilih semua Rack" onchange="toggleAllRackChecks(this)"></th><th>Nama Gudang</th><th>Kode Rack</th><th>Barcode Rack</th><th>Jumlah Item</th><th>Aksi</th></tr></thead><tbody>${db.locations.map(x=>`<tr><td><input class="rack-select" type="checkbox" value="${x.id}" aria-label="Pilih Rack ${esc(x.rack)}"></td><td>${esc(x.name)}</td><td><b>${esc(x.rack)}</b></td><td>${barcodeSVG(barcodeValue(x))}</td><td>${db.items.filter(i=>resolveLocId(i.locId)===x.id).length}</td><td><button class="btn small primary" onclick="printRackBarcode('${x.id}')">Cetak Label</button> <button class="btn small" onclick="openLocation('${x.id}')">Edit</button> <button class="btn small danger" onclick="del('locations','${x.id}')">Hapus</button></td></tr>`).join('')||'<tr><td colspan="6" class="empty">Belum ada lokasi</td></tr>'}</tbody></table></div></section>`}
-
-// Import & Export Excel untuk Gudang & Rack
-let locationExcelRows=[];
-function exportLocationsExcel(){
-  if(!db.locations.length) return toast('Belum ada data Gudang & Rack untuk di-export');
-  const q=String(document.getElementById('locationSearch')?.value||'').trim().toLowerCase();
-  const list=q
-    ? db.locations.filter(x=>(`${x.name||''} ${x.rack||''}`).toLowerCase().includes(q))
-    : db.locations;
-  if(!list.length) return toast('Tidak ada data Gudang & Rack yang cocok dengan filter');
-  const today=new Date().toISOString().slice(0,10);
-  if(typeof XLSX!=='undefined'){
-    const rows=[
-      ['Nama Gudang','Kode Rack','Barcode Rack','Jumlah Item'],
-      ...list.map(x=>[
-        x.name||'',
-        x.rack||'',
-        barcodeValue(x),
-        db.items.filter(i=>resolveLocId(i.locId)===x.id).length
-      ])
-    ];
-    const ws=XLSX.utils.aoa_to_sheet(rows);
-    ws['!cols']=[{wch:24},{wch:18},{wch:22},{wch:14}];
-    const wb=XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb,ws,'Gudang & Rack');
-    XLSX.writeFile(wb,`Gudang_dan_Rack_${today}.xlsx`);
-    toast(`${list.length} lokasi Gudang & Rack berhasil di-export ke Excel`);
-  }else{
-    const csvRows=[
-      ['Nama Gudang','Kode Rack','Barcode Rack','Jumlah Item'],
-      ...list.map(x=>[x.name||'',x.rack||'',barcodeValue(x),db.items.filter(i=>resolveLocId(i.locId)===x.id).length])
-    ];
-    const csv=csvRows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';')).join('\r\n');
-    download(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}),`Gudang_dan_Rack_${today}.csv`);
-  }
-}
-
-function downloadLocationImportTemplate(){
-  if(typeof XLSX==='undefined') return toast('Library Excel belum tersedia. Periksa koneksi internet lalu coba lagi.');
-  const ws=XLSX.utils.aoa_to_sheet([
-    ['Nama Gudang','Kode Rack'],
-    ['Gudang Utama','A-01'],
-    ['Gudang Utama','A-02'],
-    ['Gudang Aksesoris','B-01']
-  ]);
-  ws['!cols']=[{wch:26},{wch:18}];
-  const wb=XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb,ws,'Gudang & Rack');
-  XLSX.writeFile(wb,'Template_Import_Gudang_Rack.xlsx');
-}
-
-function openLocationExcelImport(){
-  locationExcelRows=[];
-  const body=`
-    <div class="settings-note" style="margin-bottom:12px">Gunakan 2 kolom dengan judul persis: <b>Nama Gudang, Kode Rack</b>. Kombinasi Nama Gudang &amp; Kode Rack yang sudah ada tidak akan diduplikasi.</div>
-    <div class="actions" style="margin-bottom:12px"><button type="button" class="btn" onclick="downloadLocationImportTemplate()">↓ Download Template Excel</button></div>
-    <div class="field"><label>Pilih File Excel (.xlsx / .xls)</label><input id="locationExcelFile" type="file" accept=".xlsx,.xls" onchange="readLocationExcelFile(event)"></div>
-    <div id="locationExcelPreview" style="margin-top:12px"><div class="empty">Belum ada file dipilih.</div></div>`;
-  openModal('Import Excel · Gudang & Rack',body,'Simpan Lokasi Valid',commitLocationExcelImport,{wide:true});
-  const saveBtn=document.getElementById('modalSave');
-  if(saveBtn) saveBtn.disabled=true;
-}
-
-function readLocationExcelFile(event){
-  const file=event.target.files?.[0];
-  if(!file) return;
-  if(typeof XLSX==='undefined'){toast('Library Excel belum tersedia. Periksa koneksi internet.');return;}
-  const reader=new FileReader();
-  reader.onload=e=>{
-    try{
-      const wb=XLSX.read(e.target.result,{type:'array'}),ws=wb.Sheets[wb.SheetNames[0]];
-      const raw=XLSX.utils.sheet_to_json(ws,{defval:'',raw:false});
-      if(!raw.length) throw new Error('File Excel tidak memiliki baris data.');
-      const norm=v=>String(v??'').trim().toLowerCase().replace(/\s+/g,' ');
-      const headers=Object.keys(raw[0]);
-      const required=['Nama Gudang','Kode Rack'];
-      const headerMap={};
-      required.forEach(h=>{
-        const found=headers.find(k=>norm(k)===norm(h));
-        if(found) headerMap[h]=found;
-      });
-      const missing=required.filter(h=>!headerMap[h]);
-      if(missing.length) throw new Error('Kolom tidak ditemukan: '+missing.join(', ')+'. Gunakan template WMS.');
-
-      const existingKeys=new Set(db.locations.map(l=>`${norm(l.name)}||${norm(l.rack)}`));
-      const seenInFile=new Set();
-
-      locationExcelRows=raw.map((r,index)=>{
-        const name=String(r[headerMap['Nama Gudang']]??'').trim();
-        const rack=String(r[headerMap['Kode Rack']]??'').trim();
-        const key=`${norm(name)}||${norm(rack)}`;
-        let status='SIAP IMPORT';
-        if(!name || !rack) status='DATA WAJIB KOSONG';
-        else if(existingKeys.has(key)) status='SUDAH ADA DI SISTEM';
-        else if(seenInFile.has(key)) status='DUPLIKAT DI FILE';
-        if(name && rack) seenInFile.add(key);
-        return {row:index+2,name,rack,status};
-      });
-      renderLocationExcelPreview();
-    }catch(err){
-      locationExcelRows=[];
-      document.getElementById('locationExcelPreview').innerHTML=`<div class="pill bad">${esc(err.message||'Gagal membaca file Excel')}</div>`;
-      const saveBtn=document.getElementById('modalSave');
-      if(saveBtn) saveBtn.disabled=true;
-    }
-  };
-  reader.onerror=()=>toast('File Excel gagal dibaca');
-  reader.readAsArrayBuffer(file);
-}
-
-function renderLocationExcelPreview(){
-  const ready=locationExcelRows.filter(x=>x.status==='SIAP IMPORT').length;
-  const skipped=locationExcelRows.length-ready;
-  const preview=locationExcelRows.slice(0,100);
-  document.getElementById('locationExcelPreview').innerHTML=`
-    <div class="actions" style="margin-bottom:9px">
-      <span class="pill ok">Siap import: ${ready}</span>
-      <span class="pill warn">Dilewati: ${skipped}</span>
-      <span class="pill info">Total baris: ${locationExcelRows.length}</span>
-    </div>
-    <div class="table-wrap" style="max-height:340px;overflow:auto">
-      <table>
-        <thead>
-          <tr>
-            <th>Baris Excel</th>
-            <th>Nama Gudang</th>
-            <th>Kode Rack</th>
-            <th>Preview Barcode</th>
-            <th>Status</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${preview.map(x=>`<tr>
-            <td>${x.row}</td>
-            <td>${esc(x.name||'-')}</td>
-            <td><b>${esc(x.rack||'-')}</b></td>
-            <td>${x.rack?esc(barcodeValue({rack:x.rack})):'-'}</td>
-            <td>${x.status==='SIAP IMPORT'?'<span class="pill ok">SIAP IMPORT</span>':`<span class="pill warn">${esc(x.status)}</span>`}</td>
-          </tr>`).join('')}
-        </tbody>
-      </table>
-    </div>
-    ${locationExcelRows.length>100?`<p class="muted">Menampilkan 100 dari ${locationExcelRows.length} baris. Semua baris tetap diperiksa saat import.</p>`:''}`;
-  const saveBtn=document.getElementById('modalSave');
-  if(saveBtn) saveBtn.disabled=ready===0;
-}
-
-async function commitLocationExcelImport(){
-  const valid=locationExcelRows.filter(x=>x.status==='SIAP IMPORT' && x.name && x.rack);
-  if(!valid.length) return toast('Tidak ada data lokasi valid untuk diimpor');
-  const norm=v=>String(v??'').trim().toLowerCase().replace(/\s+/g,' ');
-  const existingKeys=new Set(db.locations.map(l=>`${norm(l.name)}||${norm(l.rack)}`));
-  let importedCount=0;
-  valid.forEach(x=>{
-    const key=`${norm(x.name)}||${norm(x.rack)}`;
-    if(existingKeys.has(key)) return;
-    existingKeys.add(key);
-    db.locations.push({id:id('LOC'),name:x.name,rack:x.rack});
-    importedCount++;
-  });
-  const skipped=locationExcelRows.length-importedCount;
-  closeModal();
-  saveDB();
-  if(typeof window.flushDBToFirestore==='function'){
-    const synced=await window.flushDBToFirestore();
-    if(synced){
-      toast(`${importedCount} lokasi Gudang & Rack berhasil diimpor dan tersimpan di Firebase. ${skipped} baris dilewati.`);
-    }else{
-      toast(`${importedCount} lokasi Gudang & Rack tersimpan di perangkat. Menunggu sinkronisasi Firebase.`);
-    }
-  }else{
-    toast(`${importedCount} lokasi Gudang & Rack berhasil diimpor. ${skipped} baris dilewati.`);
-  }
-}
+function locationsView(){db.locations=ensureDefaultLocation(db.locations);return head('Gudang & Rack','Pilih satu, beberapa, atau seluruh Rack untuk mencetak label barcode',`<button class="btn primary" onclick="openLocation()">＋ Tambah Lokasi</button>`)+`<section class="panel"><div class="settings-note">Centang Rack yang ingin dicetak, gunakan Cetak Rack Terpilih, atau Cetak Semua Label. Tombol Cetak Label pada setiap baris tetap tersedia untuk mencetak satu Rack. Lokasi <b>Gudang Utama · UMUM</b> merupakan lokasi default sistem dan tidak dapat dihapus.</div><div class="toolbar" style="margin-top:12px"><button class="btn primary" onclick="printSelectedRackLabels()">▣ Cetak Rack Terpilih</button><button class="btn" onclick="printRackLabels(db.locations.map(x=>x.id))">▤ Cetak Semua Label (${db.locations.length})</button></div><div class="table-wrap"><table id="locationTable" data-paginate="15"><thead><tr><th><input type="checkbox" aria-label="Pilih semua Rack" onchange="toggleAllRackChecks(this)"></th><th>Nama Gudang</th><th>Kode Rack</th><th>Barcode Rack</th><th>Jumlah Item</th><th>Aksi</th></tr></thead><tbody>${db.locations.map(x=>{const isDef=isDefaultLocation(x);return `<tr><td><input class="rack-select" type="checkbox" value="${x.id}" aria-label="Pilih Rack ${esc(x.rack)}"></td><td>${esc(x.name)}${isDef?' <span class="pill info" style="margin-left:6px">DEFAULT</span>':''}</td><td><b>${esc(x.rack)}</b></td><td>${barcodeSVG(barcodeValue(x))}</td><td>${db.items.filter(i=>resolveLocId(i.locId)===x.id).length}</td><td><button class="btn small primary" onclick="printRackBarcode('${x.id}')">Cetak Label</button> ${isDef?'<span class="pill" title="Lokasi default tidak dapat diubah atau dihapus">Terkunci</span>':`<button class="btn small" onclick="openLocation('${x.id}')">Edit</button> <button class="btn small danger" onclick="del('locations','${x.id}')">Hapus</button>`}</td></tr>`}).join('')||'<tr><td colspan="6" class="empty">Belum ada lokasi</td></tr>'}</tbody></table></div></section>`}
 
 function transactionView(type){
  const incoming=type==='IN';
@@ -6437,7 +6285,7 @@ function openItem(itemId=''){
 }
 async function deleteItem(i){if(db.transactions.some(t=>resolveTrxItemId(t)===i))return toast('Tidak dapat menghapus: barang sudah memiliki transaksi');if(confirm('Hapus master barang ini?')){db.items=db.items.filter(x=>x.id!==i);saveDB();if(typeof window.flushDBToFirestore==='function')await window.flushDBToFirestore()}}
 function openBuyer(bid=''){let x=db.buyers.find(i=>i.id===bid)||{code:'',name:'',note:''};openModal(bid?'Edit Buyer':'Tambah Buyer',`<div class="form-grid"><div class="field wide"><label>Nama Buyer *</label><input id="bName" value="${esc(x.name)}" placeholder="Contoh: KURABO"></div><div class="field wide"><label>Keterangan</label><input id="bNote" value="${esc(x.note)}" placeholder="Catatan buyer"></div></div>`,'Simpan Buyer',()=>{const name=bName.value.trim();if(!name)return toast('Nama Buyer wajib diisi');const code=(x.code||'').trim().toUpperCase();let o={id:bid||id('BUY'),code,name,note:bNote.value.trim()};if(bid)db.buyers=db.buyers.map(x=>x.id===bid?o:x);else db.buyers.push(o);closeModal();saveDB();toast('Data Buyer tersimpan')})}
-function openLocation(lid=''){let x=db.locations.find(i=>i.id===lid)||{name:'',rack:''};openModal(lid?'Edit Lokasi':'Tambah Lokasi',`<div class="form-grid"><div class="field"><label>Nama Gudang</label><input id="lName" value="${esc(x.name)}"></div><div class="field"><label>Kode Rack</label><input id="lRack" value="${esc(x.rack)}"></div></div>`,'Simpan Lokasi',()=>{if(!lName.value.trim()||!lRack.value.trim())return toast('Nama gudang dan rack wajib diisi');let o={id:lid||id('LOC'),name:lName.value.trim(),rack:lRack.value.trim()};if(lid)db.locations=db.locations.map(x=>x.id===lid?o:x);else db.locations.push(o);closeModal();saveDB()})}
+function openLocation(lid=''){let x=db.locations.find(i=>i.id===lid)||{name:'',rack:''};if(lid && isDefaultLocation(x))return toast('Gudang Utama (UMUM) adalah lokasi default dan tidak dapat diubah');openModal(lid?'Edit Lokasi':'Tambah Lokasi',`<div class="form-grid"><div class="field"><label>Nama Gudang</label><input id="lName" value="${esc(x.name)}"></div><div class="field"><label>Kode Rack</label><input id="lRack" value="${esc(x.rack)}"></div></div>`,'Simpan Lokasi',()=>{if(!lName.value.trim()||!lRack.value.trim())return toast('Nama gudang dan rack wajib diisi');let o={id:lid||id('LOC'),name:lName.value.trim(),rack:lRack.value.trim()};if(lid)db.locations=db.locations.map(x=>x.id===lid?o:x);else db.locations.push(o);db.locations=ensureDefaultLocation(db.locations);closeModal();saveDB()})}
 
 /* ==================== MULTI INPUT BARANG KELUAR PER ITEM ==================== */
 let draftMultiOut=[];
@@ -6664,6 +6512,15 @@ function applySpkSuggestedQty(){
   }
 }
 
+function locComboOptions(){
+  return db.locations.map(l=>({
+    value:l.id,
+    label:`${l.name} / ${l.rack}`,
+    sub:`Kode Rack: ${l.rack}${isDefaultLocation(l)?' · Default':''}`,
+    searchText:`${l.name} ${l.rack} ${barcodeValue(l)}`
+  }));
+}
+
 function openTransfer(){
   if(!db.items.length) return toast('Master Barang masih kosong');
   const firstItem=db.items[0];
@@ -6672,9 +6529,9 @@ function openTransfer(){
     'Transfer Rack',
     `<div class="form-grid">
       <div class="field"><label>Tanggal *</label><input id="mDate" type="date" value="${new Date().toISOString().slice(0,10)}"></div>
-      <div class="field"><label>Barang *</label><select id="mItem" onchange="onTransferItemChange()">${itemOptions(firstItem.id)}</select></div>
-      <div class="field"><label>Dari Lokasi (Rak Asal) *</label><select id="mFrom" onchange="updateTransferSourceStock()">${locOptions(defaultLoc)}</select></div>
-      <div class="field"><label>Ke Lokasi (Rak Tujuan) *</label><select id="mTo">${locOptions()}</select></div>
+      <div class="field"><label>Barang * (Ketik / Dropdown)</label><div id="mItemCombo"></div></div>
+      <div class="field"><label>Dari Lokasi (Rak Asal) * (Ketik / Dropdown)</label><div id="mFromCombo"></div></div>
+      <div class="field"><label>Ke Lokasi (Rak Tujuan) * (Ketik / Dropdown)</label><div id="mToCombo"></div></div>
       <div class="field">
         <label>Stok di Rak Asal</label>
         <div style="display:flex;gap:6px;align-items:center">
@@ -6688,7 +6545,7 @@ function openTransfer(){
     </div>`,
     'Simpan Transfer',
     ()=>{
-      let item=itemObj(mItem.value),qty=num(mQty.value),fromLoc=resolveLocId(mFrom.value),toLoc=resolveLocId(mTo.value);
+      let item=itemObj(getComboValue('mItemCombo')),qty=num(mQty.value),fromLoc=resolveLocId(getComboValue('mFromCombo')),toLoc=resolveLocId(getComboValue('mToCombo'));
       if(!item||!toLoc||toLoc===fromLoc)return toast('Pilih barang, rack asal, dan rack tujuan yang berbeda');
       if(qty<=0)return toast('Qty transfer harus lebih dari 0');
       const sourceStock=getSourceRackStock(item.id,fromLoc);
@@ -6715,6 +6572,24 @@ function openTransfer(){
       toast('Transfer rack berhasil disimpan');
     }
   );
+  const locOpts=locComboOptions();
+  mountSearchableCombo('mItemCombo',{
+    options:itemComboOptions(),
+    value:firstItem.id,
+    placeholder:'Ketik kode / nama barang...',
+    onChange:()=>onTransferItemChange()
+  });
+  mountSearchableCombo('mFromCombo',{
+    options:locOpts,
+    value:defaultLoc,
+    placeholder:'Ketik nama gudang / kode rack asal...',
+    onChange:()=>updateTransferSourceStock()
+  });
+  mountSearchableCombo('mToCombo',{
+    options:locOpts,
+    value:'',
+    placeholder:'Ketik nama gudang / kode rack tujuan...'
+  });
   onTransferItemChange();
 }
 
@@ -6732,8 +6607,8 @@ function getSourceRackStock(itemId,locId){
 }
 
 function updateTransferSourceStock(){
-  const itemId=document.getElementById('mItem')?.value;
-  const fromLoc=document.getElementById('mFrom')?.value;
+  const itemId=getComboValue('mItemCombo');
+  const fromLoc=getComboValue('mFromCombo');
   const stockEl=document.getElementById('mFromStock');
   const it=itemObj(itemId);
   const qtyAtRack=getSourceRackStock(itemId,fromLoc);
@@ -6744,23 +6619,26 @@ function updateTransferSourceStock(){
 }
 
 function fillTransferQtyFromSourceStock(){
-  const itemId=document.getElementById('mItem')?.value;
-  const fromLoc=document.getElementById('mFrom')?.value;
+  const itemId=getComboValue('mItemCombo');
+  const fromLoc=getComboValue('mFromCombo');
   const qtyEl=document.getElementById('mQty');
   const qtyAtRack=Math.max(0,getSourceRackStock(itemId,fromLoc));
   if(qtyEl)qtyEl.value=qtyAtRack;
 }
 
 function onTransferItemChange(){
-  const it=itemObj(document.getElementById('mItem')?.value);
+  const it=itemObj(getComboValue('mItemCombo'));
   const unitEl=document.getElementById('mUnit');
-  const fromEl=document.getElementById('mFrom');
-  if(!it) return;
+  if(!it){
+    if(unitEl) unitEl.value='';
+    updateTransferSourceStock();
+    return;
+  }
   if(unitEl) unitEl.value=it.unit||'';
-  if(fromEl){
-    const racks=rackStockMapOf(it.id).filter(r=>r.qty>0 && r.locId);
-    const bestLoc=racks.sort((a,b)=>b.qty-a.qty)[0]?.locId || resolveLocId(it.locId);
-    if(bestLoc) fromEl.value=bestLoc;
+  const racks=rackStockMapOf(it.id).filter(r=>r.qty>0 && r.locId);
+  const bestLoc=racks.sort((a,b)=>b.qty-a.qty)[0]?.locId || resolveLocId(it.locId);
+  if(bestLoc && wmsCombos['mFromCombo']){
+    setComboValue('mFromCombo', bestLoc, false);
   }
   updateTransferSourceStock();
 }
@@ -6809,37 +6687,12 @@ function getStockInRackForOpname(itemId, locId){
   return 0;
 }
 
-function getOpnameComboOptions(locId=''){
-  const list=locId ? getItemsInRackForOpname(locId) : db.items;
-  return list.map(x=>{
-    const stokVal=locId ? getStockInRackForOpname(x.id, locId) : stockOf(x.id);
-    const bName=x.buyerId ? buyerName(x.buyerId) : '';
-    return {
-      value:x.id,
-      label:formatComboItemLabel(x),
-      sub:`Stok Sistem${locId?' (Rack)':''}: ${fmt(stokVal)} ${x.unit}${bName && bName!=='-' ? ' · ' + bName : ''}`,
-      searchText:`${x.code} ${x.name} ${x.unit} ${bName}`
-    };
-  });
-}
-
-function mountOpnameItemCombo(locId='', selectedItemId=''){
-  const opts=getOpnameComboOptions(locId);
-  const validVal=opts.some(o=>o.value===selectedItemId) ? selectedItemId : '';
-  mountSearchableCombo('oItemCombo', {
-    options:opts,
-    value:validVal,
-    placeholder:locId ? 'Ketik kode / nama barang di rack ini...' : 'Ketik kode / nama barang atau klik panah...',
-    onChange:val=>onOpnameItemChange(val)
-  });
-  onOpnameItemChange(validVal);
-}
-
-function onOpnameItemChange(selectedVal=null){
+function onOpnameItemChange(){
+  const sel=document.getElementById('oItem');
   const sysEl=document.getElementById('oSystem');
-  if(!sysEl) return;
-  const val=(selectedVal!==null && selectedVal!==undefined) ? selectedVal : getComboValue('oItemCombo');
-  if(!val){ sysEl.value='0'; sysEl.dataset.rawStock='0'; return; }
+  if(!sel || !sysEl) return;
+  const val=sel.value;
+  if(!val){ sysEl.value='0'; return; }
   const qty=opnameLocId ? getStockInRackForOpname(val, opnameLocId) : stockOf(val);
   sysEl.value=fmt(qty);
   sysEl.dataset.rawStock=String(qty);
@@ -6878,15 +6731,15 @@ function openOpname(){
         </div>
       </div>
       <div class="field"><label>Tanggal</label><input id="oDate" type="date" value="${new Date().toISOString().slice(0,10)}"></div>
-      <div class="field"><label>Barang * (Ketik / Dropdown)</label><div id="oItemCombo"></div></div>
+      <div class="field"><label>Barang</label><select id="oItem" onchange="onOpnameItemChange()"><option value="">Pilih barang</option>${itemOptions()}</select></div>
       <div class="field"><label>Stok Sistem</label><input id="oSystem" readonly value="0" data-raw-stock="0"></div>
       <div class="field"><label>Stok Fisik *</label><input id="oPhysical" type="number" step="any" value="0"></div>
       <div class="field wide"><label>Keterangan</label><input id="oNote"></div>
     </div>`,
     'Simpan Opname',
     ()=>{
-      let item=itemObj(getComboValue('oItemCombo'));
-      if(!item)return toast('Pilih barang terlebih dahulu');
+      let item=itemObj(oItem.value);
+      if(!item)return toast('Pilih barang');
       let system=opnameLocId ? getStockInRackForOpname(item.id, opnameLocId) : stockOf(item.id);
       let physical=num(oPhysical.value),diff=physical-system;
       const rackLabel=opnameLocId?(db.locations.find(l=>l.id===opnameLocId)?.rack||''):'';
@@ -6905,7 +6758,6 @@ function openOpname(){
       toast('Hasil opname tersimpan. Selisih: '+fmt(diff));
     }
   );
-  mountOpnameItemCombo('', '');
   document.getElementById('oRackScan')?.focus();
 }
 
@@ -6930,9 +6782,7 @@ function scanOpnameRack(scannedValue=null){
   const raw=scanInp.value.trim().toUpperCase();
   const statusEl=document.getElementById('oRackStatus');
   if(!raw){
-    opnameLocId='';
-    mountOpnameItemCombo('', getComboValue('oItemCombo'));
-    if(statusEl) statusEl.textContent='Filter Rack dikosongkan. Menampilkan semua barang.';
+    if(statusEl) statusEl.textContent='Masukkan atau scan kode barcode Rack terlebih dahulu.';
     return false;
   }
   const loc=findLocationFromBarcodeText(raw);
@@ -6943,7 +6793,14 @@ function scanOpnameRack(scannedValue=null){
   }
   opnameLocId=loc.id;
   const rackItems=getItemsInRackForOpname(loc.id);
-  mountOpnameItemCombo(loc.id, '');
+  const sel=document.getElementById('oItem');
+  if(sel){
+    sel.innerHTML='<option value="">Pilih barang pada '+esc(loc.rack)+'</option>'+
+      rackItems.map(i=>`<option value="${i.id}">${esc(i.code)} - ${esc(i.name)} (${fmt(getStockInRackForOpname(i.id,loc.id))} ${esc(i.unit)})</option>`).join('');
+    sel.value='';
+  }
+  const sysEl=document.getElementById('oSystem');
+  if(sysEl){ sysEl.value='0'; sysEl.dataset.rawStock='0'; }
   if(statusEl){
     statusEl.textContent=`Rack terdeteksi: ${loc.name} / ${loc.rack} · ${rackItems.length} barang`;
   }
@@ -7204,7 +7061,7 @@ async function scanOpnameImageFile(ev){
     toast('Gagal membaca barcode dari gambar: '+(err?.message||'tidak dikenali'));
   }
 }
-async function del(table,i){if(confirm('Hapus data ini?')){db[table]=db[table].filter(x=>x.id!==i);saveDB();if(typeof window.flushDBToFirestore==='function')await window.flushDBToFirestore()}}
+async function del(table,i){if(table==='locations'){const targetLoc=db.locations.find(x=>x.id===i);if(isDefaultLocation(targetLoc)||String(i).trim().toUpperCase()==='LOC-001')return toast('Gudang Utama (UMUM) adalah lokasi default dan tidak dapat dihapus');}if(confirm('Hapus data ini?')){db[table]=db[table].filter(x=>x.id!==i);if(table==='locations')db.locations=ensureDefaultLocation(db.locations);saveDB();if(typeof window.flushDBToFirestore==='function')await window.flushDBToFirestore()}}
 function filterTable(id,q){let v=q.toLowerCase();document.querySelectorAll('#'+id+' tbody tr').forEach(r=>r.dataset.match=String(r.innerText.toLowerCase().includes(v)));paginateTable(id,1)}
 function filterDate(id,v){document.querySelectorAll('#'+id+' tbody tr').forEach(r=>r.dataset.match=String(!v||r.cells[0]?.innerText===v));paginateTable(id,1)}
 function applyStockTableFilters(){
@@ -7241,7 +7098,7 @@ function paginateTable(tableId,page){const table=tableId?document.getElementById
 function exportCSV(type){let rows=[],name='wms-export.csv';if(type==='stock'){rows=[['Kode Barang','Buyer','Nama Barang','Satuan','Stok','Gudang & Rak (Qty)','Minimum'],...db.items.map(x=>{const rSummary=rackStockMapOf(x.id).filter(r=>r.qty>0).map(r=>`${r.warehouse} · ${r.rack}: ${r.qty} ${x.unit}`).join(' | ');return [x.code,buyerName(x.buyerId),x.name,x.unit,stockOf(x.id),rSummary,x.min]})];name='laporan-stok.csv'}else if(type==='items'){rows=[['Kode','Nama','Buyer','Satuan','Minimum'],...db.items.map(x=>[x.code,x.name,buyerName(x.buyerId),x.unit,x.min])];name='master-barang.csv'}else if(type==='spks'){rows=[['No SPK','No PO','Style','Buyer','Status SPK','Status Pengambilan','Warna','Size','Qty Target','Kode Item','Nama Item','Mode Butuh','Consumption','Allowance (%)','Total Butuh','Satuan']];db.spks.forEach(s=>{const mon=getSpkFulfillmentSummary(s);(s.boms||[]).forEach(b=>{const it=itemObj(b.itemId);const qOrd=getBomTargetQty(s,b.colorId,b.sizeName);const mode=b.reqMode==='MANUAL'?'MANUAL':'AUTO';rows.push([s.spkNo,s.poNo,s.style,buyerName(s.buyerId),s.status,mon.label,getSpkColorName(s,b.colorId),getSpkSizeLabel(b.sizeName),qOrd,it?.code||'',it?.name||'',mode,b.cons,b.allowance,Number(calcBomReq(qOrd,b.cons,b.allowance,b).toFixed(4)),it?.unit||''])})});name='rekap-spk-bom.csv'}else{rows=[['Tanggal','Jenis','Nomor','Kode Barang','Nama Barang','Qty','Satuan','Keterangan'],...db.transactions.map(t=>{const resolvedId=resolveTrxItemId(t);const it=itemObj(resolvedId);return [t.date,t.type,t.number,it?.code||t.itemCode||'',it?.name||itemName(resolvedId),t.qty,t.unit||it?.unit||'',t.note]})];name='transaksi-wms.csv'}let csv=rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';')).join('\r\n');download(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}),name)}
 function download(blob,name){let a=document.createElement('a'),u=URL.createObjectURL(blob);a.href=u;a.download=name;a.click();URL.revokeObjectURL(u)}
 function backup(){download(new Blob([JSON.stringify(db,null,2)],{type:'application/json'}),'backup-wms-'+new Date().toISOString().slice(0,10)+'.json')}
-function restore(e){let f=e.target.files[0];if(!f)return;let r=new FileReader();r.onload=()=>{try{let x=JSON.parse(r.result);if(!Array.isArray(x.items)||!Array.isArray(x.transactions))throw Error();const items=ensureUniqueItemIds(x.items);const spks=Array.isArray(x.spks)?x.spks.map(normalizeSpk):[];const cuttingRequests=Array.isArray(x.cuttingRequests)?x.cuttingRequests.map(normalizeCuttingReq):[];db={...blank(),...x,items,spks,cuttingRequests};db.transactions=normalizeTransactionsByItemCode(db.transactions,db.items);saveDB();toast('Backup semua data berhasil dipulihkan')}catch(err){toast('File backup tidak valid')}finally{e.target.value=''}};r.readAsText(f)}
+function restore(e){let f=e.target.files[0];if(!f)return;let r=new FileReader();r.onload=()=>{try{let x=JSON.parse(r.result);if(!Array.isArray(x.items)||!Array.isArray(x.transactions))throw Error();const items=ensureUniqueItemIds(x.items);const locations=ensureDefaultLocation(x.locations);const spks=Array.isArray(x.spks)?x.spks.map(normalizeSpk):[];const cuttingRequests=Array.isArray(x.cuttingRequests)?x.cuttingRequests.map(normalizeCuttingReq):[];db={...blank(),...x,items,locations,spks,cuttingRequests};db.transactions=normalizeTransactionsByItemCode(db.transactions,db.items);saveDB();toast('Backup semua data berhasil dipulihkan')}catch(err){toast('File backup tidak valid')}finally{e.target.value=''}};r.readAsText(f)}
 function restoreTransactionType(e,type){
   const f=e.target.files[0];if(!f)return;
   const label=type==='IN'?'Barang Masuk':'Barang Keluar';
@@ -7495,11 +7352,12 @@ function clearData(){if(confirm('PERINGATAN: seluruh data WMS di browser ini aka
   function hydrateDb(raw) {
     const parsed = raw && typeof raw === "object" ? raw : {};
     const items = ensureUniqueItemIds(parsed.items);
+    const locations = ensureDefaultLocation(parsed.locations);
     const spks = Array.isArray(parsed.spks) ? parsed.spks.map(normalizeSpk) : [];
     const cuttingRequests = Array.isArray(parsed.cuttingRequests)
       ? parsed.cuttingRequests.map(normalizeCuttingReq)
       : [];
-    const hydrated = { ...blank(), ...parsed, items, spks, cuttingRequests };
+    const hydrated = { ...blank(), ...parsed, items, locations, spks, cuttingRequests };
     hydrated.transactions = normalizeTransactionsByItemCode(hydrated.transactions, hydrated.items);
     return hydrated;
   }
