@@ -1831,10 +1831,11 @@ function rebuildStockCache(){
     }
 
     const it = itemById.get(cid);
-    const fallbackLoc = resolveLocIdFast(it?.locId || '');
+    const defaultLocId = locById.has('LOC-001') ? 'LOC-001' : (db.locations[0]?.id || '');
+    const fallbackLoc = resolveLocIdFast(it?.locId || '') || defaultLocId;
     const rMap = rackMapsById.get(cid);
     const addRackDelta = (locRaw, delta) => {
-      const rLoc = resolveLocIdFast(locRaw) || fallbackLoc || '__UNASSIGNED__';
+      const rLoc = resolveLocIdFast(locRaw) || fallbackLoc || defaultLocId || '__UNASSIGNED__';
       rMap.set(rLoc, (rMap.get(rLoc) || 0) + delta);
     };
 
@@ -1848,12 +1849,13 @@ function rebuildStockCache(){
     }
   }
 
+  const defaultLocId = locById.has('LOC-001') ? 'LOC-001' : (db.locations[0]?.id || '');
   const rackRowsById = new Map();
   for (let i = 0; i < db.items.length; i++) {
     const it = db.items[i];
     if (!it) continue;
     const cid = it.id;
-    const fallbackLoc = resolveLocIdFast(it.locId || '');
+    const fallbackLoc = resolveLocIdFast(it.locId || '') || defaultLocId;
     const rMap = rackMapsById.get(cid) || new Map();
     if (rMap.size === 0 && fallbackLoc) {
       rMap.set(fallbackLoc, 0);
@@ -1862,14 +1864,24 @@ function rebuildStockCache(){
     const rows = [];
     rMap.forEach((qtyVal, locKey) => {
       if (!(Math.abs(qtyVal) > 1e-9 || trxCnt === 0)) return;
-      const loc = locById.get(locKey);
+      const resolvedKey = (locKey === '__UNASSIGNED__' && defaultLocId) ? defaultLocId : locKey;
+      const loc = locById.get(resolvedKey) || (defaultLocId ? locById.get(defaultLocId) : null);
       rows.push({
         locId: loc ? loc.id : '',
-        warehouse: loc?.name || (locKey === '__UNASSIGNED__' ? 'Belum Diatur' : '-'),
-        rack: loc?.rack || '-',
+        warehouse: loc?.name || 'Gudang Utama',
+        rack: loc?.rack || 'UMUM',
         qty: Number(qtyVal.toFixed(4))
       });
     });
+    if (rows.length === 0) {
+      const defLoc = defaultLocId ? locById.get(defaultLocId) : null;
+      rows.push({
+        locId: defLoc ? defLoc.id : 'LOC-001',
+        warehouse: defLoc?.name || 'Gudang Utama',
+        rack: defLoc?.rack || 'UMUM',
+        qty: Number((totalsById.get(cid) || 0).toFixed(4))
+      });
+    }
     rackRowsById.set(cid, rows);
   }
 
@@ -5607,10 +5619,16 @@ function formatRackSummaryCell(itemId,unit=''){
   const racks=rackStockMapOf(itemId).filter(r=>r.qty>0);
   if(!racks.length){
     const fallback=rackStockMapOf(itemId)[0];
-    if(!fallback||fallback.rack==='-')return '<span class="muted">-</span>';
-    return `<span>${esc(fallback.warehouse)} · <b>${esc(fallback.rack)}</b> <span class="pill">0 ${esc(unit)}</span></span>`;
+    const wh=fallback?.warehouse && fallback.warehouse!=='-' ? fallback.warehouse : 'Gudang Utama';
+    const rk=fallback?.rack && fallback.rack!=='-' ? fallback.rack : 'UMUM';
+    return `<span>${esc(wh)} · <b>${esc(rk)}</b> <span class="pill">0 ${esc(unit)}</span></span>`;
   }
-  return racks.map(r=>`<span class="pill info" style="margin:1px 3px 1px 0">${esc(r.rack)}: <b>${fmt(r.qty)}</b> ${esc(unit)}</span>`).join('');
+  return racks.map(r=>{
+    const wh=r.warehouse && r.warehouse!=='-' ? r.warehouse : 'Gudang Utama';
+    const rk=r.rack && r.rack!=='-' ? r.rack : 'UMUM';
+    const label=isDefaultLocation(r.locId) || (wh==='-' && rk==='UMUM') ? `${wh} · ${rk}` : rk;
+    return `<span class="pill info" style="margin:1px 3px 1px 0">${esc(label)}: <b>${fmt(r.qty)}</b> ${esc(unit)}</span>`;
+  }).join('');
 }
 
 function openItemRackDetailModal(itemId, itemCode=''){
@@ -7094,7 +7112,7 @@ const paginationPages={};
 const paginationSizes={};
 function paginateVisibleTables(){document.querySelectorAll('table[data-paginate]').forEach(t=>paginateTable(t.id||'',paginationPages[t.id||'']||1));}
 function changePageSize(tableId,newSize){const s=Math.max(5,Number(newSize)||15);paginationSizes[tableId]=s;paginateTable(tableId,1);}
-function paginateTable(tableId,page){const table=tableId?document.getElementById(tableId):null;if(!table)return;const rows=[...table.querySelectorAll('tbody tr')];const valid=rows.filter(r=>!r.querySelector('.empty'));const matched=valid.filter(r=>r.dataset.match!=='false');const size=paginationSizes[tableId]||Number(table.dataset.paginate)||15;const total=Math.max(1,Math.ceil(matched.length/size));let current=page||paginationPages[tableId]||1;current=Math.min(Math.max(1,current),total);paginationPages[tableId]=current;rows.forEach(r=>r.style.display='none');if(!valid.length)rows.filter(r=>r.querySelector('.empty')).forEach(r=>r.style.display='');matched.slice((current-1)*size,current*size).forEach(r=>r.style.display='');let pager=table.closest('.table-wrap')?.nextElementSibling;if(!pager||!pager.classList.contains('pagination')){pager=document.createElement('div');pager.className='pagination';table.closest('.table-wrap')?.insertAdjacentElement('afterend',pager)}if(!matched.length){pager.innerHTML='<span class="page-info">Menampilkan 0 item</span>';return}let start=(current-1)*size+1,end=Math.min(current*size,matched.length);let html=`<span class="page-info">Menampilkan ${start}–${end} dari ${matched.length} item</span><label style="display:inline-flex;align-items:center;gap:4px">Baris/hal: <select onchange="changePageSize('${tableId}',this.value)" style="border:1px solid #d5deea;border-radius:6px;padding:3px 6px;font:inherit;color:#334155;background:#fff"><option value="10" ${size===10?'selected':''}>10<option value="15" ${size===15?'selected':''}>15</option><option value="30" ${size===30?'selected':''}>30</option><option value="50" ${size===50?'selected':''}>50</option><option value="100" ${size===100?'selected':''}>100</option></select></label><button ${current===1?'disabled':''} onclick="paginateTable('${tableId}',${current-1})">‹</button>`;for(let n=Math.max(1,current-2);n<=Math.min(total,current+2);n++)html+=`<button class="${n===current?'active':''}" onclick="paginateTable('${tableId}',${n})">${n}</button>`;html+=`<button ${current===total?'disabled':''} onclick="paginateTable('${tableId}',${current+1})">›</button>`;pager.innerHTML=html;if(tableId==='cardTable'&&typeof updateStockCardSelectedCount==='function')updateStockCardSelectedCount();}
+function paginateTable(tableId,page){const table=tableId?document.getElementById(tableId):null;if(!table)return;const rows=[...table.querySelectorAll('tbody tr')];const valid=rows.filter(r=>!r.querySelector('.empty'));const matched=valid.filter(r=>r.dataset.match!=='false');const size=paginationSizes[tableId]||Number(table.dataset.paginate)||15;const total=Math.max(1,Math.ceil(matched.length/size));let current=page||paginationPages[tableId]||1;current=Math.min(Math.max(1,current),total);paginationPages[tableId]=current;rows.forEach(r=>r.style.display='none');if(!valid.length)rows.filter(r=>r.querySelector('.empty')).forEach(r=>r.style.display='');matched.slice((current-1)*size,current*size).forEach(r=>r.style.display='');let pager=table.closest('.table-wrap')?.nextElementSibling;if(!pager||!pager.classList.contains('pagination')){pager=document.createElement('div');pager.className='pagination';table.closest('.table-wrap')?.insertAdjacentElement('afterend',pager)}if(!matched.length){pager.innerHTML='<span class="page-info">Menampilkan 0 item</span>';return}let start=(current-1)*size+1,end=Math.min(current*size,matched.length);let html=`<span class="page-info">Menampilkan ${start}–${end} dari ${matched.length} item</span><label style="display:inline-flex;align-items:center;gap:4px">Baris/hal: <select onchange="changePageSize('${tableId}',this.value)" style="border:1px solid #d5deea;border-radius:6px;padding:3px 6px;font:inherit;color:#334155;background:#fff"><option value="15" ${size===15?'selected':''}>15</option><option value="30" ${size===30?'selected':''}>30</option><option value="50" ${size===50?'selected':''}>50</option><option value="100" ${size===100?'selected':''}>100</option></select></label><button ${current===1?'disabled':''} onclick="paginateTable('${tableId}',${current-1})">‹</button>`;for(let n=Math.max(1,current-2);n<=Math.min(total,current+2);n++)html+=`<button class="${n===current?'active':''}" onclick="paginateTable('${tableId}',${n})">${n}</button>`;html+=`<button ${current===total?'disabled':''} onclick="paginateTable('${tableId}',${current+1})">›</button>`;pager.innerHTML=html;if(tableId==='cardTable'&&typeof updateStockCardSelectedCount==='function')updateStockCardSelectedCount();}
 function exportCSV(type){let rows=[],name='wms-export.csv';if(type==='stock'){rows=[['Kode Barang','Buyer','Nama Barang','Satuan','Stok','Gudang & Rak (Qty)','Minimum'],...db.items.map(x=>{const rSummary=rackStockMapOf(x.id).filter(r=>r.qty>0).map(r=>`${r.warehouse} · ${r.rack}: ${r.qty} ${x.unit}`).join(' | ');return [x.code,buyerName(x.buyerId),x.name,x.unit,stockOf(x.id),rSummary,x.min]})];name='laporan-stok.csv'}else if(type==='items'){rows=[['Kode','Nama','Buyer','Satuan','Minimum'],...db.items.map(x=>[x.code,x.name,buyerName(x.buyerId),x.unit,x.min])];name='master-barang.csv'}else if(type==='spks'){rows=[['No SPK','No PO','Style','Buyer','Status SPK','Status Pengambilan','Warna','Size','Qty Target','Kode Item','Nama Item','Mode Butuh','Consumption','Allowance (%)','Total Butuh','Satuan']];db.spks.forEach(s=>{const mon=getSpkFulfillmentSummary(s);(s.boms||[]).forEach(b=>{const it=itemObj(b.itemId);const qOrd=getBomTargetQty(s,b.colorId,b.sizeName);const mode=b.reqMode==='MANUAL'?'MANUAL':'AUTO';rows.push([s.spkNo,s.poNo,s.style,buyerName(s.buyerId),s.status,mon.label,getSpkColorName(s,b.colorId),getSpkSizeLabel(b.sizeName),qOrd,it?.code||'',it?.name||'',mode,b.cons,b.allowance,Number(calcBomReq(qOrd,b.cons,b.allowance,b).toFixed(4)),it?.unit||''])})});name='rekap-spk-bom.csv'}else{rows=[['Tanggal','Jenis','Nomor','Kode Barang','Nama Barang','Qty','Satuan','Keterangan'],...db.transactions.map(t=>{const resolvedId=resolveTrxItemId(t);const it=itemObj(resolvedId);return [t.date,t.type,t.number,it?.code||t.itemCode||'',it?.name||itemName(resolvedId),t.qty,t.unit||it?.unit||'',t.note]})];name='transaksi-wms.csv'}let csv=rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';')).join('\r\n');download(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}),name)}
 function download(blob,name){let a=document.createElement('a'),u=URL.createObjectURL(blob);a.href=u;a.download=name;a.click();URL.revokeObjectURL(u)}
 function backup(){download(new Blob([JSON.stringify(db,null,2)],{type:'application/json'}),'backup-wms-'+new Date().toISOString().slice(0,10)+'.json')}
