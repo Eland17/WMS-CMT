@@ -40,16 +40,95 @@ body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Ari
 .wms-combo-empty{padding:10px;text-align:center;color:#8a98aa;font-size:11.5px}
 
 /* Dashboard: persentase jumlah material per buyer */
-.buyer-share-list{display:flex;flex-direction:column;gap:13px;max-height:235px;overflow:auto;padding:2px 3px 2px 0}
-.buyer-share-row{display:flex;flex-direction:column;gap:5px}
-.buyer-share-label{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:11.5px}
-.buyer-share-label b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.buyer-share-label span{flex:0 0 auto;color:var(--muted);font-size:10.5px;font-variant-numeric:tabular-nums}
-.buyer-share-track{height:10px;background:#edf2f7;border-radius:99px;overflow:hidden}
-.buyer-share-fill{height:100%;border-radius:99px;min-width:0;transition:width .25s ease}
-.buyer-share-panel .legend{line-height:1.5}
+.buyer-share-panel{display:flex;flex-direction:column;min-width:0;overflow:hidden}
+.buyer-share-list{display:flex;flex-direction:column;gap:10px;max-height:164px;overflow-y:auto;overflow-x:hidden;padding:2px 4px 2px 0;scrollbar-width:thin}
+.buyer-share-row{display:flex;flex-direction:column;gap:4px;min-width:0}
+.buyer-share-label{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:11.5px;min-width:0}
+.buyer-share-label b{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700}
+.buyer-share-label span{flex:0 0 auto;color:var(--muted);font-size:10.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.buyer-share-track{height:9px;width:100%;background:#edf2f7;border-radius:99px;overflow:hidden;flex-shrink:0}
+.buyer-share-fill{height:100%;border-radius:99px;min-width:0;max-width:100%;transition:width .28s ease}
+.buyer-share-panel .legend{line-height:1.45;margin-top:8px}
 body.dark-mode .buyer-share-track{background:#25344b}
-@media(max-width:700px){.buyer-share-list{max-height:210px}.buyer-share-label{font-size:10.5px}.buyer-share-label span{font-size:9.5px}}
+@media(max-width:700px){.buyer-share-list{max-height:150px;gap:8px}.buyer-share-label{font-size:11px;gap:6px}.buyer-share-label span{font-size:10px}.buyer-share-track{height:8px}}
+/* Dashboard Multi-Page Carousel (Bullet Dots + Swipe) & Warehouse Capacity Donut */
+.dash-pager-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;background:white;border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin-bottom:12px;box-shadow:0 2px 8px #1c355008;flex-wrap:wrap}
+.dash-pager-info{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
+.dash-pager-info b{color:var(--text);font-size:12.5px}
+.dash-dots{display:flex;align-items:center;gap:8px}
+.dash-dot{height:10px;width:10px;border-radius:999px;border:0;padding:0;background:#cbd5e1;cursor:pointer;transition:all .24s cubic-bezier(.22,1,.36,1)}
+.dash-dot:hover{background:#94a3b8;transform:scale(1.15)}
+.dash-dot.active{width:28px;background:var(--blue);box-shadow:0 0 0 3px rgba(22,119,210,.16)}
+.dash-nav-btns{display:flex;align-items:center;gap:6px}
+.dash-nav-arrow{border:1px solid #d5deea;background:#f8fafc;color:#334155;border-radius:6px;padding:4px 9px;font-size:11.5px;font-weight:700;cursor:pointer;font-family:inherit;transition:.15s}
+.dash-nav-arrow:hover:not(:disabled){background:#eef6ff;border-color:var(--blue);color:var(--blue)}
+.dash-nav-arrow:disabled{opacity:.42;cursor:not-allowed}
+
+.dash-carousel-viewport{overflow:hidden;width:100%;touch-action:pan-y;border-radius:10px}
+.dash-carousel-track{display:flex;width:200%;transition:transform .34s cubic-bezier(.22,1,.36,1);will-change:transform}
+.dash-carousel-slide{flex:0 0 50%;width:50%;min-width:0;padding:1px}
+
+/* Donut Chart Kapasitas Warehouse per Satuan */
+.wh-cap-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:stretch}
+.wh-cap-card{background:white;border:1px solid var(--line);border-radius:10px;padding:13px 14px;box-shadow:0 2px 8px #1c355008;display:flex;flex-direction:column;justify-content:space-between;gap:10px;min-width:0;overflow:hidden;transition:border-color .15s}
+.wh-cap-card:hover{border-color:#bfd7f5}
+.wh-cap-card-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.wh-cap-unit-title{display:flex;align-items:center;gap:7px;font-size:13.5px;font-weight:800;color:var(--text);min-width:0}
+.wh-cap-unit-title>span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wh-cap-unit-badge{background:#eaf3ff;color:var(--blue);padding:2px 8px;border-radius:6px;font-size:10.5px;font-weight:800;letter-spacing:.4px;flex-shrink:0}
+.wh-cap-body{display:flex;align-items:center;gap:14px;min-width:0}
+.wh-donut-wrap{position:relative;width:104px;height:104px;flex:0 0 104px;display:grid;place-items:center}
+.wh-donut-svg{width:104px;height:104px;transform:rotate(-90deg);overflow:hidden;display:block}
+.wh-donut-bg{fill:none;stroke:#e9eff6;stroke-width:10.5}
+.wh-donut-fg{fill:none;stroke-width:10.5;stroke-linecap:round;transition:stroke-dashoffset .45s ease,stroke .25s ease}
+.wh-donut-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;pointer-events:none;padding:0 6px}
+.wh-donut-center strong{font-size:15px;line-height:1.1;margin:0;color:var(--text);font-variant-numeric:tabular-nums}
+.wh-donut-center small{font-size:9px;color:var(--muted);margin-top:2px;font-weight:600}
+.wh-cap-metrics{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:5px;font-size:11.5px}
+.wh-cap-metric-row{display:flex;justify-content:space-between;align-items:baseline;gap:8px;border-bottom:1px dashed #edf2f7;padding-bottom:4px;min-width:0}
+.wh-cap-metric-row:last-child{border-bottom:0;padding-bottom:0}
+.wh-cap-metric-row span{color:var(--muted);font-size:11px;white-space:nowrap;flex-shrink:0}
+.wh-cap-metric-row b{font-variant-numeric:tabular-nums;font-size:11.5px;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wh-cap-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;padding-top:7px;border-top:1px solid var(--line);font-size:10.5px;color:var(--muted);flex-wrap:wrap}
+.wh-cap-foot>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* Kartu Gabungan METER + YARD dalam 1 Grafik Lingkaran */
+.wh-cap-card.wh-cap-combined{grid-column:1 / -1;border-color:#bfd7f5;background:linear-gradient(180deg,#ffffff 0%,#f8fbff 100%)}
+.wh-legend-dot{width:9px;height:9px;border-radius:3px;flex:0 0 9px}
+body.dark-mode .wh-cap-card.wh-cap-combined{background:linear-gradient(180deg,#111b2e 0%,#14223a 100%);border-color:#2b4770}
+@media(max-width:920px){
+  .wh-cap-grid{grid-template-columns:1fr}
+  .wh-cap-card.wh-cap-combined{grid-column:1 / -1}
+}
+@media(max-width:700px){
+  .wh-cap-card{padding:11px 12px;gap:8px}
+  .wh-cap-body{gap:11px}
+  .wh-donut-wrap{width:92px;height:92px;flex:0 0 92px}
+  .wh-donut-svg{width:92px;height:92px}
+  .wh-donut-center strong{font-size:13.5px}
+  .wh-cap-metric-row span{font-size:10.5px}
+  .wh-cap-metric-row b{font-size:11px}
+  .wh-cap-foot>span{white-space:normal}
+}
+
+body.dark-mode .dash-pager-bar,body.dark-mode .wh-cap-card{background:#111b2e;border-color:#25344b}
+body.dark-mode .dash-pager-info b,body.dark-mode .wh-cap-unit-title,body.dark-mode .wh-donut-center strong{color:#f8fafc}
+body.dark-mode .dash-dot{background:#334155}
+body.dark-mode .dash-dot.active{background:#38bdf8;box-shadow:0 0 0 3px rgba(56,189,248,.18)}
+body.dark-mode .dash-nav-arrow{background:#16233a;border-color:#2b3e5d;color:#e2e8f0}
+body.dark-mode .dash-nav-arrow:hover:not(:disabled){background:#1f3150;border-color:#38bdf8;color:#fff}
+body.dark-mode .wh-cap-unit-badge{background:#182e4d;color:#7dd3fc}
+body.dark-mode .wh-donut-bg{stroke:#1f2e47}
+body.dark-mode .wh-cap-metric-row{border-bottom-color:#1e2d45}
+@media(max-width:700px){
+  .dash-pager-bar{padding:7px 10px}
+  .dash-pager-info small{display:none}
+  .wh-cap-grid{grid-template-columns:1fr}
+  .wh-donut-wrap{width:96px;height:96px;flex-basis:96px}
+  .wh-donut-svg{width:96px;height:96px}
+  .wh-donut-center strong{font-size:14.5px}
+}
+
 /* Dashboard Compact Fit Styling */
 .dash-wrap{font-size:13px;line-height:1.4}
 .dash-wrap .page-head{margin-bottom:12px;gap:10px}
@@ -1568,7 +1647,8 @@ const blank=()=>({
   transactions:[],
   opnames:[],
   spks:[],
-  cuttingRequests:[]
+  cuttingRequests:[],
+  warehouseCapacities:{}
 });
 let currentUser=null;
 let db=loadDB(),page=currentUser?getFirstAllowedPage(currentUser):'dashboard',editing=null;
@@ -1595,7 +1675,8 @@ function loadDB(){
     const locations=ensureDefaultLocation(parsed.locations);
     const spks=Array.isArray(parsed.spks)?parsed.spks.map(normalizeSpk):[];
     const cuttingRequests=Array.isArray(parsed.cuttingRequests)?parsed.cuttingRequests.map(normalizeCuttingReq):[];
-    const base={...blank(),...parsed,items,locations,spks,cuttingRequests};
+    const warehouseCapacities=(parsed.warehouseCapacities && typeof parsed.warehouseCapacities==='object' && !Array.isArray(parsed.warehouseCapacities))?parsed.warehouseCapacities:{};
+    const base={...blank(),...parsed,items,locations,spks,cuttingRequests,warehouseCapacities};
     base.transactions=normalizeTransactionsByItemCode(base.transactions, base.items);
     return base;
   }catch(e){return blank()}
@@ -2339,6 +2420,376 @@ function render(){
   paginateVisibleTables();
 }
 
+let activeDashboardSlide = 0;
+let dashTouchStartX = null;
+let dashTouchStartY = null;
+
+function setDashboardSlide(idx){
+  const clamped = idx === 1 ? 1 : 0;
+  activeDashboardSlide = clamped;
+  const track = document.getElementById('dashCarouselTrack');
+  if(track){
+    track.style.transform = `translateX(-${clamped * 50}%)`;
+  }
+  document.querySelectorAll('.dash-dot').forEach((dot, i) => {
+    const isAct = i === clamped;
+    dot.classList.toggle('active', isAct);
+    dot.setAttribute('aria-selected', isAct ? 'true' : 'false');
+  });
+  const labelEl = document.getElementById('dashSlideLabel');
+  if(labelEl){
+    labelEl.textContent = clamped === 0
+      ? 'Halaman 1 / 2 · Ringkasan Aktivitas & Buyer'
+      : 'Halaman 2 / 2 · Kapasitas Warehouse per Satuan';
+  }
+  const prevBtn = document.getElementById('dashPrevBtn');
+  const nextBtn = document.getElementById('dashNextBtn');
+  if(prevBtn) prevBtn.disabled = clamped === 0;
+  if(nextBtn) nextBtn.disabled = clamped === 1;
+}
+
+function handleDashTouchStart(ev){
+  if(!ev.touches || ev.touches.length !== 1) return;
+  dashTouchStartX = ev.touches[0].clientX;
+  dashTouchStartY = ev.touches[0].clientY;
+}
+
+function handleDashTouchEnd(ev){
+  if(dashTouchStartX === null || !ev.changedTouches || !ev.changedTouches.length) return;
+  const dx = ev.changedTouches[0].clientX - dashTouchStartX;
+  const dy = ev.changedTouches[0].clientY - dashTouchStartY;
+  dashTouchStartX = null;
+  dashTouchStartY = null;
+  if(Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.25){
+    if(dx < 0 && activeDashboardSlide < 1) setDashboardSlide(1);
+    else if(dx > 0 && activeDashboardSlide > 0) setDashboardSlide(0);
+  }
+}
+
+function normalizeUnitKey(rawUnit){
+  const u = String(rawUnit || '').trim().toUpperCase();
+  return u || 'TANPA SATUAN';
+}
+
+function getWarehouseCapacityStatsByUnit(){
+  const cache = ensureStockCache();
+  const capMap = (db.warehouseCapacities && typeof db.warehouseCapacities === 'object') ? db.warehouseCapacities : {};
+  const unitAgg = new Map();
+
+  for(let i = 0; i < db.items.length; i++){
+    const it = db.items[i];
+    if(!it) continue;
+    const unitKey = normalizeUnitKey(it.unit);
+    const curStock = Math.max(0, cache.totalsById.get(it.id) || 0);
+    if(!unitAgg.has(unitKey)){
+      unitAgg.set(unitKey, { unit: unitKey, usedQty: 0, itemCount: 0 });
+    }
+    const entry = unitAgg.get(unitKey);
+    entry.usedQty += curStock;
+    entry.itemCount += 1;
+  }
+
+  Object.keys(capMap).forEach(k => {
+    const uk = normalizeUnitKey(k);
+    if(!unitAgg.has(uk) && num(capMap[k]) > 0){
+      unitAgg.set(uk, { unit: uk, usedQty: 0, itemCount: 0 });
+    }
+  });
+
+  const palette = ['#1677d2', '#16845b', '#0891b2', '#8b5cf6', '#c58a16', '#d97706', '#0d9488'];
+  const list = [...unitAgg.values()].sort((a, b) => b.usedQty - a.usedQty || a.unit.localeCompare(b.unit, 'id'));
+
+  return list.map((row, idx) => {
+    const savedCap = num(capMap[row.unit]);
+    const hasConfiguredCap = savedCap > 0;
+    // Jika kapasitas maks satuan belum diatur, gunakan estimasi acuan agar grafik lingkaran tetap proporsional
+    const effectiveCap = hasConfiguredCap ? savedCap : Math.max(row.usedQty, 1);
+    const rawPct = effectiveCap > 0 ? (row.usedQty / effectiveCap) * 100 : 0;
+    const pctRounded = Math.round(rawPct * 10) / 10;
+    const remainingQty = Math.max(0, effectiveCap - row.usedQty);
+    const overQty = Math.max(0, row.usedQty - effectiveCap);
+
+    let ringColor = palette[idx % palette.length];
+    let statusText = 'NORMAL';
+    let statusCls = 'ok';
+    if(!hasConfiguredCap){
+      statusText = 'BELUM SET MAKS';
+      statusCls = 'info';
+    }else if(rawPct > 100){
+      ringColor = '#d64545';
+      statusText = 'OVER KAPASITAS';
+      statusCls = 'bad';
+    }else if(rawPct >= 85){
+      ringColor = '#c58a16';
+      statusText = 'HAMPIR PENUH';
+      statusCls = 'warn';
+    }
+
+    return {
+      unit: row.unit,
+      usedQty: row.usedQty,
+      itemCount: row.itemCount,
+      savedCap,
+      hasConfiguredCap,
+      effectiveCap,
+      rawPct,
+      pctRounded,
+      remainingQty,
+      overQty,
+      ringColor,
+      statusText,
+      statusCls
+    };
+  });
+}
+
+function openWarehouseCapacityModal(focusUnit=''){
+  const stats = getWarehouseCapacityStatsByUnit();
+  const unitsSet = new Set(stats.map(s => s.unit));
+  ['METER','YARD','PCS','KG','ROLL','CONE','SET'].forEach(u => unitsSet.add(u));
+  if(focusUnit) unitsSet.add(normalizeUnitKey(focusUnit));
+  const unitList = [...unitsSet].sort((a,b) => a.localeCompare(b,'id'));
+  const capMap = (db.warehouseCapacities && typeof db.warehouseCapacities === 'object') ? db.warehouseCapacities : {};
+
+  const body = `
+    <div class="settings-note" style="margin-bottom:12px">
+      Tentukan <b>Kapasitas Maksimal Warehouse</b> untuk setiap satuan barang (contoh: <b>METER = 100.000</b>, <b>YARD = 100.000</b>). Persentase terpakai pada grafik lingkaran dihitung otomatis: <code>(Stok Terpakai ÷ Kapasitas Maksimal) × 100%</code>.
+    </div>
+    <div class="table-wrap" style="max-height:360px;overflow:auto">
+      <table>
+        <thead>
+          <tr>
+            <th>Satuan</th>
+            <th class="num">Stok Terpakai Saat Ini</th>
+            <th style="width:210px">Kapasitas Maksimal Warehouse</th>
+            <th class="num">Persentase Terpakai</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${unitList.map(u => {
+            const st = stats.find(x => x.unit === u);
+            const used = st ? st.usedQty : 0;
+            const cap = num(capMap[u]);
+            const pct = cap > 0 ? ((used / cap) * 100).toFixed(1).replace('.', ',') + '%' : '-';
+            return `<tr ${focusUnit && normalizeUnitKey(focusUnit)===u ? 'style="background:#eef6ff"' : ''}>
+              <td><b>${esc(u)}</b></td>
+              <td class="num">${fmt(used)} ${esc(u)}</td>
+              <td><input type="number" min="0" step="any" class="wh-cap-inp" data-unit="${esc(u)}" value="${cap > 0 ? cap : ''}" placeholder="Contoh: 100000" oninput="previewWhCapRow(this, ${used})"></td>
+              <td class="num"><b class="wh-cap-pct-cell">${pct}</b></td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;margin-top:12px;flex-wrap:wrap">
+      <input id="whNewCustomUnit" placeholder="Tambah satuan baru (mis. LUSIN / BOX)..." style="flex:1;min-width:190px;padding:8px 10px;border:1px solid #d7e0ea;border-radius:7px;font:inherit">
+      <input id="whNewCustomCap" type="number" min="0" step="any" placeholder="Kapasitas maks (mis. 50000)" style="width:190px;padding:8px 10px;border:1px solid #d7e0ea;border-radius:7px;font:inherit">
+    </div>`;
+
+  openModal('Atur Kapasitas Maksimal Warehouse per Satuan', body, 'Simpan Kapasitas', () => {
+    const nextMap = { ...(db.warehouseCapacities || {}) };
+    document.querySelectorAll('.wh-cap-inp').forEach(inp => {
+      const u = normalizeUnitKey(inp.dataset.unit);
+      const val = num(inp.value);
+      if(val > 0) nextMap[u] = val;
+      else delete nextMap[u];
+    });
+    const extraUnit = String(document.getElementById('whNewCustomUnit')?.value || '').trim().toUpperCase();
+    const extraCap = num(document.getElementById('whNewCustomCap')?.value);
+    if(extraUnit && extraCap > 0){
+      nextMap[extraUnit] = extraCap;
+    }
+    db.warehouseCapacities = nextMap;
+    activeDashboardSlide = 1;
+    closeModal();
+    saveDB();
+    toast('Kapasitas maksimal warehouse per satuan berhasil disimpan');
+  }, { wide: true });
+
+  if(focusUnit){
+    setTimeout(() => {
+      const targetInp = document.querySelector(`.wh-cap-inp[data-unit="${CSS.escape(normalizeUnitKey(focusUnit))}"]`);
+      if(targetInp){ targetInp.focus(); targetInp.select(); }
+    }, 40);
+  }
+}
+
+function previewWhCapRow(inpEl, usedQty){
+  const cap = num(inpEl.value);
+  const cell = inpEl.closest('tr')?.querySelector('.wh-cap-pct-cell');
+  if(!cell) return;
+  if(cap > 0){
+    const pct = ((num(usedQty) / cap) * 100).toFixed(1).replace('.', ',') + '%';
+    cell.textContent = pct;
+  }else{
+    cell.textContent = '-';
+  }
+}
+
+function renderCombinedMeterYardCard(meterSt, yardSt){
+  const mUsed = meterSt ? meterSt.usedQty : 0;
+  const yUsed = yardSt ? yardSt.usedQty : 0;
+  const totalUsed = mUsed + yUsed;
+
+  const mCap = meterSt && meterSt.hasConfiguredCap ? meterSt.savedCap : 0;
+  const yCap = yardSt && yardSt.hasConfiguredCap ? yardSt.savedCap : 0;
+  const hasAnyCap = (mCap + yCap) > 0;
+  const totalCap = hasAnyCap ? (mCap + yCap) : Math.max(totalUsed, 1);
+
+  const rawPct = totalCap > 0 ? (totalUsed / totalCap) * 100 : 0;
+  const pctDisplay = (Math.round(rawPct * 10) / 10).toFixed(1).replace('.', ',') + '%';
+
+  const r = 44;
+  const C = 2 * Math.PI * r;
+  const totalRatio = Math.min(1, totalUsed / totalCap);
+  const meterRatio = totalUsed > 0 ? totalRatio * (mUsed / totalUsed) : 0;
+  const yardRatio = totalUsed > 0 ? totalRatio * (yUsed / totalUsed) : 0;
+
+  const meterLen = C * meterRatio;
+  const yardLen = C * yardRatio;
+
+  let statusText = 'NORMAL', statusCls = 'ok';
+  if(!hasAnyCap){ statusText = 'BELUM SET MAKS'; statusCls = 'info'; }
+  else if(rawPct > 100){ statusText = 'OVER KAPASITAS'; statusCls = 'bad'; }
+  else if(rawPct >= 85){ statusText = 'HAMPIR PENUH'; statusCls = 'warn'; }
+
+  const overQty = Math.max(0, totalUsed - totalCap);
+  const remQty = Math.max(0, totalCap - totalUsed);
+  const remText = hasAnyCap
+    ? (overQty > 0
+        ? `<span style="color:var(--red)">+${fmt(overQty)} (Over)</span>`
+        : `${fmt(remQty)}`)
+    : '<span class="muted">Klik Atur Maks</span>';
+
+  return `
+    <div class="wh-cap-card wh-cap-combined">
+      <div class="wh-cap-card-head">
+        <div class="wh-cap-unit-title">
+          <span class="wh-cap-unit-badge">METER + YARD</span>
+          <span>Kapasitas Kain (Total Meter + Yard)</span>
+        </div>
+        <span class="pill ${statusCls}">${statusText}</span>
+      </div>
+      <div class="wh-cap-body">
+        <div class="wh-donut-wrap" aria-label="Grafik lingkaran gabungan Meter dan Yard ${pctDisplay}">
+          <svg class="wh-donut-svg" viewBox="0 0 108 108">
+            <circle class="wh-donut-bg" cx="54" cy="54" r="${r}"></circle>
+            <circle class="wh-donut-fg" cx="54" cy="54" r="${r}"
+              stroke="#1677d2"
+              stroke-dasharray="${meterLen.toFixed(2)} ${C.toFixed(2)}"
+              stroke-dashoffset="0"></circle>
+            <circle class="wh-donut-fg" cx="54" cy="54" r="${r}"
+              stroke="#16845b"
+              stroke-dasharray="${yardLen.toFixed(2)} ${C.toFixed(2)}"
+              stroke-dashoffset="${(-meterLen).toFixed(2)}"></circle>
+          </svg>
+          <div class="wh-donut-center">
+            <strong>${pctDisplay}</strong>
+            <small>Terpakai</small>
+          </div>
+        </div>
+        <div class="wh-cap-metrics">
+          <div class="wh-cap-metric-row">
+            <span><i class="wh-legend-dot" style="display:inline-block;background:#1677d2;margin-right:5px"></i>METER</span>
+            <b style="color:#1677d2">${fmt(mUsed)}</b>
+          </div>
+          <div class="wh-cap-metric-row">
+            <span><i class="wh-legend-dot" style="display:inline-block;background:#16845b;margin-right:5px"></i>YARD</span>
+            <b style="color:#16845b">${fmt(yUsed)}</b>
+          </div>
+          <div class="wh-cap-metric-row">
+            <span>Total (Meter + Yard)</span>
+            <b>${fmt(totalUsed)} / ${hasAnyCap ? fmt(totalCap) : '?'}</b>
+          </div>
+          <div class="wh-cap-metric-row">
+            <span>Sisa Ruang</span>
+            <b>${remText}</b>
+          </div>
+        </div>
+      </div>
+      <div class="wh-cap-foot">
+        <span>Total otomatis: ${fmt(mUsed)} + ${fmt(yUsed)} = <b>${fmt(totalUsed)}</b> · ${(meterSt?.itemCount||0)+(yardSt?.itemCount||0)} item kain</span>
+        <div style="display:flex;gap:5px">
+          <button type="button" class="btn small" onclick="openWarehouseCapacityModal('METER')">⚙ Maks Meter</button>
+          <button type="button" class="btn small" onclick="openWarehouseCapacityModal('YARD')">⚙ Maks Yard</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderWarehouseCapacityGridHtml(capStats){
+  const meterSt = capStats.find(s => s.unit === 'METER');
+  const yardSt = capStats.find(s => s.unit === 'YARD');
+  const otherStats = capStats.filter(s => s.unit !== 'METER' && s.unit !== 'YARD');
+
+  let html = '';
+  if(meterSt || yardSt){
+    html += renderCombinedMeterYardCard(meterSt, yardSt);
+  }
+  html += otherStats.map(renderWarehouseCapacityDonutCard).join('');
+  return html;
+}
+
+function renderWarehouseCapacityDonutCard(st){
+  const r = 44;
+  const circumference = 2 * Math.PI * r;
+  const clampedPct = Math.max(0, Math.min(100, st.rawPct));
+  const dashOffset = circumference * (1 - clampedPct / 100);
+  const pctDisplay = st.pctRounded.toFixed(1).replace('.', ',') + '%';
+  const capText = st.hasConfiguredCap
+    ? `${fmt(st.savedCap)} ${esc(st.unit)}`
+    : `${fmt(st.usedQty)} ${esc(st.unit)} (Belum diset)`;
+  const remText = st.hasConfiguredCap
+    ? (st.overQty > 0
+        ? `<span style="color:var(--red)">+${fmt(st.overQty)} ${esc(st.unit)} (Over)</span>`
+        : `${fmt(st.remainingQty)} ${esc(st.unit)}`)
+    : '<span class="muted">Klik Atur Maks</span>';
+
+  return `
+    <div class="wh-cap-card">
+      <div class="wh-cap-card-head">
+        <div class="wh-cap-unit-title">
+          <span class="wh-cap-unit-badge">${esc(st.unit)}</span>
+          <span>Kapasitas ${esc(st.unit)}</span>
+        </div>
+        <span class="pill ${st.statusCls}">${esc(st.statusText)}</span>
+      </div>
+      <div class="wh-cap-body">
+        <div class="wh-donut-wrap" aria-label="Grafik lingkaran kapasitas ${esc(st.unit)} ${pctDisplay}">
+          <svg class="wh-donut-svg" viewBox="0 0 108 108">
+            <circle class="wh-donut-bg" cx="54" cy="54" r="${r}"></circle>
+            <circle class="wh-donut-fg" cx="54" cy="54" r="${r}"
+              stroke="${st.ringColor}"
+              stroke-dasharray="${circumference.toFixed(2)}"
+              stroke-dashoffset="${dashOffset.toFixed(2)}"></circle>
+          </svg>
+          <div class="wh-donut-center">
+            <strong>${pctDisplay}</strong>
+            <small>Terpakai</small>
+          </div>
+        </div>
+        <div class="wh-cap-metrics">
+          <div class="wh-cap-metric-row">
+            <span>Stok Terpakai</span>
+            <b style="color:${st.ringColor}">${fmt(st.usedQty)} ${esc(st.unit)}</b>
+          </div>
+          <div class="wh-cap-metric-row">
+            <span>Kapasitas Maks</span>
+            <b>${capText}</b>
+          </div>
+          <div class="wh-cap-metric-row">
+            <span>Sisa Ruang</span>
+            <b>${remText}</b>
+          </div>
+        </div>
+      </div>
+      <div class="wh-cap-foot">
+        <span>${st.itemCount} item master · ${fmt(st.usedQty)} / ${st.hasConfiguredCap ? fmt(st.savedCap) : '?'} ${esc(st.unit)}</span>
+        <button type="button" class="btn small" onclick="openWarehouseCapacityModal('${esc(st.unit)}')">⚙ Atur Maks</button>
+      </div>
+    </div>`;
+}
+
 function dashboardView(){
   const cache = ensureStockCache();
   let totalQty = 0;
@@ -2391,13 +2842,67 @@ function dashboardView(){
       <div class="buyer-share-track"><div class="buyer-share-fill" style="width:${Math.max(0,Math.min(100,b.pct))}%;background:${buyerColors[i % buyerColors.length]}"></div></div>
     </div>`).join('');
 
+  const capStats = getWarehouseCapacityStatsByUnit();
+  const configuredCount = capStats.filter(c => c.hasConfiguredCap).length;
+  const avgUtil = configuredCount
+    ? (capStats.filter(c => c.hasConfiguredCap).reduce((a, c) => a + c.rawPct, 0) / configuredCount)
+    : 0;
+  const overCapCount = capStats.filter(c => c.hasConfiguredCap && c.rawPct > 100).length;
+
+  const slideIndex = activeDashboardSlide === 1 ? 1 : 0;
+
   return `<div class="dash-wrap">`+
-  head('Dashboard','Ringkasan aktivitas inventory gudang & SPK produksi')+
-  `<div class="grid">${stat('Total Master Barang',db.items.length,'▤')}${stat('Total Stok',fmt(totalQty),'▣','green')}${stat('SPK Aktif',activeSpk,'✂','orange')}${stat('Item Stok Minimum',low,'⚠','red')}</div>
-  <div class="grid">${stat('Barang Masuk',fmt(ins),'⇩','green')}${stat('Barang Keluar',fmt(outs),'⇧','orange')}${stat('Buyer Terdaftar',db.buyers.length,'♙')}${stat('Lokasi / Rack',db.locations.length,'⌖')}</div>
-  <div class="two"><section class="panel buyer-share-panel"><div class="panel-head"><h3>Persentase Jumlah Material per Buyer</h3><span class="pill info">${totalBuyerMaterials} total material</span></div>${buyerMaterialStats.length?`<div class="buyer-share-list">${buyerBars}</div><div class="legend">Persentase = jumlah master material buyer ÷ seluruh master material × 100%</div>`:'<div class="empty">Belum ada master barang</div>'}</section>
-  <section class="panel attention-panel"><h3>Perlu Perhatian <span class="attention-hint">Stok minimum</span></h3>${lowItems.length?`<div class="attention-window" aria-label="Daftar barang yang perlu perhatian"><div class="attention-track">${[0,1,2,3].map(()=>lowItems.map(({item:x,stock:sv})=>`<div class="attention-item"><span class="attention-icon">⚠</span><b>${esc(x.code)}</b><span class="attention-name">${esc(x.name)}</span><span class="pill bad">${fmt(sv)} ${esc(x.unit)}</span></div>`).join('')).join('')}</div></div>`:'<div class="empty">Tidak ada item di bawah minimum</div>'}</section></div>
-  <section class="panel"><div class="panel-head"><h3>Transaksi Terbaru</h3><button class="btn small" onclick="nav('reports')">Lihat laporan</button></div>${transactionTable(recent)}</section>`+
+  head(
+    'Dashboard',
+    'Ringkasan aktivitas inventory gudang, SPK produksi & kapasitas warehouse'
+  )+
+  `<div class="dash-pager-bar">
+    <div class="dash-pager-info">
+      <b id="dashSlideLabel">${slideIndex === 0 ? 'Halaman 1 / 2 · Ringkasan Aktivitas & Buyer' : 'Halaman 2 / 2 · Kapasitas Warehouse per Satuan'}</b>
+      <small>Geser layar atau klik titik bullet untuk berpindah halaman</small>
+    </div>
+    <div class="dash-dots" role="tablist" aria-label="Navigasi Halaman Dashboard">
+      <button type="button" role="tab" aria-selected="${slideIndex===0}" title="Halaman 1: Ringkasan Aktivitas" class="dash-dot ${slideIndex===0?'active':''}" onclick="setDashboardSlide(0)"></button>
+      <button type="button" role="tab" aria-selected="${slideIndex===1}" title="Halaman 2: Kapasitas Warehouse per Satuan" class="dash-dot ${slideIndex===1?'active':''}" onclick="setDashboardSlide(1)"></button>
+    </div>
+    <div class="dash-nav-btns">
+      <button type="button" id="dashPrevBtn" class="dash-nav-arrow" ${slideIndex===0?'disabled':''} onclick="setDashboardSlide(0)">‹ Hal 1</button>
+      <button type="button" id="dashNextBtn" class="dash-nav-arrow" ${slideIndex===1?'disabled':''} onclick="setDashboardSlide(1)">Hal 2 ›</button>
+    </div>
+  </div>
+  <div class="dash-carousel-viewport" ontouchstart="handleDashTouchStart(event)" ontouchend="handleDashTouchEnd(event)">
+    <div class="dash-carousel-track" id="dashCarouselTrack" style="transform:translateX(-${slideIndex * 50}%)">
+      <div class="dash-carousel-slide">
+        <div class="grid">${stat('Total Master Barang',db.items.length,'▤')}${stat('Total Stok',fmt(totalQty),'▣','green')}${stat('SPK Aktif',activeSpk,'✂','orange')}${stat('Item Stok Minimum',low,'⚠','red')}</div>
+        <div class="grid">${stat('Barang Masuk',fmt(ins),'⇩','green')}${stat('Barang Keluar',fmt(outs),'⇧','orange')}${stat('Buyer Terdaftar',db.buyers.length,'♙')}${stat('Lokasi / Rack',db.locations.length,'⌖')}</div>
+        <div class="two"><section class="panel buyer-share-panel"><div class="panel-head"><h3>Persentase Jumlah Material per Buyer</h3><span class="pill info">${totalBuyerMaterials} total material</span></div>${buyerMaterialStats.length?`<div class="buyer-share-list">${buyerBars}</div><div class="legend">Persentase = jumlah master material buyer ÷ seluruh master material × 100%</div>`:'<div class="empty">Belum ada master barang</div>'}</section>
+        <section class="panel attention-panel"><h3>Perlu Perhatian <span class="attention-hint">Stok minimum</span></h3>${lowItems.length?`<div class="attention-window" aria-label="Daftar barang yang perlu perhatian"><div class="attention-track">${[0,1,2,3].map(()=>lowItems.map(({item:x,stock:sv})=>`<div class="attention-item"><span class="attention-icon">⚠</span><b>${esc(x.code)}</b><span class="attention-name">${esc(x.name)}</span><span class="pill bad">${fmt(sv)} ${esc(x.unit)}</span></div>`).join('')).join('')}</div></div>`:'<div class="empty">Tidak ada item di bawah minimum</div>'}</section></div>
+        <section class="panel"><div class="panel-head"><h3>Transaksi Terbaru</h3><button class="btn small" onclick="nav('reports')">Lihat laporan</button></div>${transactionTable(recent)}</section>
+      </div>
+      <div class="dash-carousel-slide">
+        <div class="grid">
+          ${stat('Jenis Satuan Terdaftar',capStats.length,'⚖')}
+          ${stat('Satuan Sudah Diatur Maks',`${configuredCount} / ${capStats.length}`,'✓','green')}
+          ${stat('Rata-rata Utilisasi Gudang',configuredCount ? avgUtil.toFixed(1).replace('.',',')+'%' : '-','◔','orange')}
+          ${stat('Satuan Over Kapasitas',overCapCount,'⚠','red')}
+        </div>
+        <section class="panel">
+          <div class="panel-head">
+            <h3>Grafik Lingkaran Kapasitas Warehouse per Satuan</h3>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+              <span class="pill info">Rumus: (Stok Terpakai ÷ Kapasitas Maks) × 100%</span>
+              <button type="button" class="btn small primary" onclick="openWarehouseCapacityModal()">⚙ Atur Kapasitas Maksimal</button>
+            </div>
+          </div>
+          ${capStats.length
+            ? `<div class="wh-cap-grid">${renderWarehouseCapacityGridHtml(capStats)}</div>`
+            : `<div class="empty">Belum ada data barang atau kapasitas satuan. Klik <b>⚙ Atur Kapasitas Maksimal</b> untuk menambahkan kapasitas gudang per satuan (mis. METER, YARD, PCS).</div>`
+          }
+          <div class="legend" style="margin-top:10px">Contoh: Jika kapasitas gudang untuk satuan <b>METER</b> diatur <b>100.000</b> dan stok terpakai saat ini <b>78.000</b>, maka grafik menampilkan <b>78,0%</b> terpakai (sisa ruang <b>22.000 METER</b>).</div>
+        </section>
+      </div>
+    </div>
+  </div>`+
   `</div>`;
 }
 
@@ -7214,7 +7719,7 @@ function paginateTable(tableId,page){const table=tableId?document.getElementById
 function exportCSV(type){let rows=[],name='wms-export.csv';if(type==='stock'){rows=[['Kode Barang','Buyer','Nama Barang','Satuan','Stok','Gudang & Rak (Qty)','Minimum'],...db.items.map(x=>{const rSummary=rackStockMapOf(x.id).filter(r=>r.qty>0).map(r=>`${r.warehouse} · ${r.rack}: ${r.qty} ${x.unit}`).join(' | ');return [x.code,buyerName(x.buyerId),x.name,x.unit,stockOf(x.id),rSummary,x.min]})];name='laporan-stok.csv'}else if(type==='items'){rows=[['Kode','Nama','Buyer','Satuan','Minimum'],...db.items.map(x=>[x.code,x.name,buyerName(x.buyerId),x.unit,x.min])];name='master-barang.csv'}else if(type==='spks'){rows=[['No SPK','No PO','Style','Buyer','Status SPK','Status Pengambilan','Warna','Size','Qty Target','Kode Item','Nama Item','Mode Butuh','Consumption','Allowance (%)','Total Butuh','Satuan']];db.spks.forEach(s=>{const mon=getSpkFulfillmentSummary(s);(s.boms||[]).forEach(b=>{const it=itemObj(b.itemId);const qOrd=getBomTargetQty(s,b.colorId,b.sizeName);const mode=b.reqMode==='MANUAL'?'MANUAL':'AUTO';rows.push([s.spkNo,s.poNo,s.style,buyerName(s.buyerId),s.status,mon.label,getSpkColorName(s,b.colorId),getSpkSizeLabel(b.sizeName),qOrd,it?.code||'',it?.name||'',mode,b.cons,b.allowance,Number(calcBomReq(qOrd,b.cons,b.allowance,b).toFixed(4)),it?.unit||''])})});name='rekap-spk-bom.csv'}else{rows=[['Tanggal','Jenis','Nomor','Kode Barang','Nama Barang','Qty','Satuan','Keterangan'],...db.transactions.map(t=>{const resolvedId=resolveTrxItemId(t);const it=itemObj(resolvedId);return [t.date,t.type,t.number,it?.code||t.itemCode||'',it?.name||itemName(resolvedId),t.qty,t.unit||it?.unit||'',t.note]})];name='transaksi-wms.csv'}let csv=rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';')).join('\r\n');download(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}),name)}
 function download(blob,name){let a=document.createElement('a'),u=URL.createObjectURL(blob);a.href=u;a.download=name;a.click();URL.revokeObjectURL(u)}
 function backup(){download(new Blob([JSON.stringify(db,null,2)],{type:'application/json'}),'backup-wms-'+new Date().toISOString().slice(0,10)+'.json')}
-function restore(e){let f=e.target.files[0];if(!f)return;let r=new FileReader();r.onload=()=>{try{let x=JSON.parse(r.result);if(!Array.isArray(x.items)||!Array.isArray(x.transactions))throw Error();const items=ensureUniqueItemIds(x.items);const locations=ensureDefaultLocation(x.locations);const spks=Array.isArray(x.spks)?x.spks.map(normalizeSpk):[];const cuttingRequests=Array.isArray(x.cuttingRequests)?x.cuttingRequests.map(normalizeCuttingReq):[];db={...blank(),...x,items,locations,spks,cuttingRequests};db.transactions=normalizeTransactionsByItemCode(db.transactions,db.items);saveDB();toast('Backup semua data berhasil dipulihkan')}catch(err){toast('File backup tidak valid')}finally{e.target.value=''}};r.readAsText(f)}
+function restore(e){let f=e.target.files[0];if(!f)return;let r=new FileReader();r.onload=()=>{try{let x=JSON.parse(r.result);if(!Array.isArray(x.items)||!Array.isArray(x.transactions))throw Error();const items=ensureUniqueItemIds(x.items);const locations=ensureDefaultLocation(x.locations);const spks=Array.isArray(x.spks)?x.spks.map(normalizeSpk):[];const cuttingRequests=Array.isArray(x.cuttingRequests)?x.cuttingRequests.map(normalizeCuttingReq):[];const warehouseCapacities=(x.warehouseCapacities && typeof x.warehouseCapacities==='object' && !Array.isArray(x.warehouseCapacities))?x.warehouseCapacities:{};db={...blank(),...x,items,locations,spks,cuttingRequests,warehouseCapacities};db.transactions=normalizeTransactionsByItemCode(db.transactions,db.items);saveDB();toast('Backup semua data berhasil dipulihkan')}catch(err){toast('File backup tidak valid')}finally{e.target.value=''}};r.readAsText(f)}
 function restoreTransactionType(e,type){
   const f=e.target.files[0];if(!f)return;
   const label=type==='IN'?'Barang Masuk':'Barang Keluar';
@@ -7473,7 +7978,8 @@ function clearData(){if(confirm('PERINGATAN: seluruh data WMS di browser ini aka
     const cuttingRequests = Array.isArray(parsed.cuttingRequests)
       ? parsed.cuttingRequests.map(normalizeCuttingReq)
       : [];
-    const hydrated = { ...blank(), ...parsed, items, locations, spks, cuttingRequests };
+    const warehouseCapacities = (parsed.warehouseCapacities && typeof parsed.warehouseCapacities === "object" && !Array.isArray(parsed.warehouseCapacities)) ? parsed.warehouseCapacities : {};
+    const hydrated = { ...blank(), ...parsed, items, locations, spks, cuttingRequests, warehouseCapacities };
     hydrated.transactions = normalizeTransactionsByItemCode(hydrated.transactions, hydrated.items);
     return hydrated;
   }
