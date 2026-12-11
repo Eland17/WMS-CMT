@@ -2587,6 +2587,7 @@ function spkView(){
 
 /* ==================== MODUL CUTTING · REQUEST MATERIAL ==================== */
 function cuttingStatusPill(status){
+  if(status==='CLOSE') return '<span class="pill bad">CLOSE</span>';
   if(status==='SELESAI_KELUAR') return '<span class="pill ok">SUDAH KELUAR</span>';
   if(status==='DISETUJUI') return '<span class="pill info">DISETUJUI (SIAP KELUAR)</span>';
   if(status==='DIAJUKAN') return '<span class="pill warn">DIAJUKAN</span>';
@@ -2693,6 +2694,7 @@ function warehouseSpkRequestView(){
           <option value="DIAJUKAN">DIAJUKAN</option>
           <option value="DISETUJUI">DISETUJUI (SIAP KELUAR)</option>
           <option value="SELESAI_KELUAR">SUDAH KELUAR</option>
+          <option value="CLOSE">CLOSE</option>
           <option value="DRAFT">DRAFT</option>
         </select>
       </div>
@@ -2736,7 +2738,8 @@ function warehouseSpkRequestView(){
               <td>${cuttingStatusPill(r.status)}</td>
               <td onclick="event.stopPropagation()">
                 ${canApproveReq && (r.status==='DIAJUKAN' || r.status==='DRAFT')?`<button class="btn small primary" onclick="approveCuttingRequest('${r.id}')">Setujui</button>`:''}
-                ${canProcessIssue && (r.status==='DISETUJUI' || (r.status==='SELESAI_KELUAR' && qRem<=0)) && r.status==='DISETUJUI'?`<button class="btn small success" onclick="openIssueCuttingModal('${r.id}')">Keluarkan</button>`:''}
+                ${canProcessIssue && r.status==='DISETUJUI'?`<button class="btn small success" onclick="openIssueCuttingModal('${r.id}')">Keluarkan</button>`:''}
+                ${canApproveReq && r.status!=='CLOSE' && r.status!=='SELESAI_KELUAR'?`<button class="btn small danger" onclick="closeCuttingRequest('${r.id}')">Tutup Request</button>`:''}
                 <button class="btn small" onclick="openCuttingDetailModal('${r.id}')">Rincian</button>
               </td>
             </tr>`;
@@ -2947,9 +2950,34 @@ function cuttingView(){
   `</div>`;
 }
 
+async function closeCuttingRequest(reqId){
+  const r=(db.cuttingRequests||[]).find(x=>x.id===reqId);
+  if(!r) return toast('Data request tidak ditemukan');
+  if(!(currentUser?.role==='ADMIN' || currentUser?.role==='GUDANG')){
+    return toast('Hanya ADMIN / GUDANG yang dapat menutup request');
+  }
+  if(r.status==='CLOSE') return toast('Request ini sudah berstatus CLOSE');
+  const qReq=getCuttingTotalReq(r);
+  const qOut=getCuttingTotalIssued(r);
+  const qRem=Math.max(0,qReq-qOut);
+  const msg=qRem>0
+    ? `Qty request masih belum terpenuhi (${fmt(qRem)} belum keluar). Tutup request ini dan ubah status menjadi CLOSE?`
+    : 'Tutup request ini dan ubah status menjadi CLOSE?';
+  if(!confirm(msg)) return;
+  r.status='CLOSE';
+  r.closedAt=new Date().toISOString();
+  r.closedBy=currentUser?.username||currentUser?.name||'';
+  saveDB();
+  if(typeof window.flushDBToFirestore==='function') await window.flushDBToFirestore();
+  warehouseSpkSubPage='requests';
+  render();
+  toast(`Request ${r.reqNo} berhasil ditutup. Status: CLOSE`);
+}
+
 function approveCuttingRequest(reqId){
   const r=(db.cuttingRequests||[]).find(x=>x.id===reqId);
   if(!r) return toast('Data request tidak ditemukan');
+  if(r.status==='CLOSE') return toast('Request sudah CLOSE dan tidak dapat disetujui kembali');
   if(r.status==='DISETUJUI' || r.status==='SELESAI_KELUAR') return toast('Request ini sudah disetujui');
   r.status='DISETUJUI';
   r.approvedAt=new Date().toISOString();
@@ -3238,6 +3266,7 @@ function saveCuttingRequestModal(){
 function openIssueCuttingModal(reqId){
   const r=(db.cuttingRequests||[]).find(x=>x.id===reqId);
   if(!r) return toast('Data request tidak ditemukan');
+  if(r.status==='CLOSE') return toast('Request sudah CLOSE, pengeluaran barang tidak dapat diproses');
   if(r.status!=='DISETUJUI' && r.status!=='SELESAI_KELUAR'){
     return toast('Setujui request cutting terlebih dahulu sebelum mengeluarkan barang');
   }
