@@ -2546,7 +2546,7 @@ function getWarehouseCapacityStatsByUnit(){
 function openWarehouseCapacityModal(focusUnit=''){
   const stats = getWarehouseCapacityStatsByUnit();
   const unitsSet = new Set(stats.map(s => s.unit));
-  ['METER','YARD','PCS','KG','ROLL','CONE','SET'].forEach(u => unitsSet.add(u));
+  ['METER','YARD','PCS','KG','ROLL','CONE','SETS'].forEach(u => unitsSet.add(u));
   if(focusUnit) unitsSet.add(normalizeUnitKey(focusUnit));
   const unitList = [...unitsSet].sort((a,b) => a.localeCompare(b,'id'));
   const capMap = (db.warehouseCapacities && typeof db.warehouseCapacities === 'object') ? db.warehouseCapacities : {};
@@ -2717,15 +2717,63 @@ function renderCombinedMeterYardCard(meterSt, yardSt){
     </div>`;
 }
 
+function renderCombinedPcsSetCard(pcsSt, setSt){
+  const pUsed=pcsSt?.usedQty||0, sUsed=setSt?.usedQty||0;
+  const pCap=pcsSt?.savedCap||0, sCap=setSt?.savedCap||0;
+  const totalUsed=pUsed+sUsed, totalCap=pCap+sCap;
+  const hasAnyCap=totalCap>0;
+  const effectiveCap=hasAnyCap?totalCap:Math.max(totalUsed,1);
+  const rawPct=effectiveCap>0?(totalUsed/effectiveCap)*100:0;
+  const pctDisplay=(Math.round(rawPct*10)/10).toFixed(1).replace('.',',')+'%';
+  const r=44, C=2*Math.PI*r, ratio=Math.min(1,totalUsed/effectiveCap);
+  const pLen=totalUsed>0?C*ratio*(pUsed/totalUsed):0;
+  const sLen=totalUsed>0?C*ratio*(sUsed/totalUsed):0;
+  let statusText='NORMAL',statusCls='ok';
+  if(!hasAnyCap){statusText='BELUM SET MAKS';statusCls='info'}
+  else if(rawPct>100){statusText='OVER KAPASITAS';statusCls='bad'}
+  else if(rawPct>=85){statusText='HAMPIR PENUH';statusCls='warn'}
+  const over=Math.max(0,totalUsed-totalCap), remaining=Math.max(0,totalCap-totalUsed);
+  const remText=!hasAnyCap?'<span class="muted">Klik Atur Maks</span>':(over>0?`<span style="color:var(--red)">+${fmt(over)} (Over)</span>`:fmt(remaining));
+  return `
+    <div class="wh-cap-card wh-cap-combined">
+      <div class="wh-cap-card-head">
+        <div class="wh-cap-unit-title"><span class="wh-cap-unit-badge">PCS + SETS</span><span>Kapasitas Satuan PCS dan SETS</span></div>
+        <span class="pill ${statusCls}">${statusText}</span>
+      </div>
+      <div class="wh-cap-body">
+        <div class="wh-donut-wrap" aria-label="Grafik lingkaran gabungan PCS dan SETS ${pctDisplay}">
+          <svg class="wh-donut-svg" viewBox="0 0 108 108">
+            <circle class="wh-donut-bg" cx="54" cy="54" r="${r}"></circle>
+            <circle class="wh-donut-fg" cx="54" cy="54" r="${r}" stroke="#1677d2" stroke-dasharray="${pLen.toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="0"></circle>
+            <circle class="wh-donut-fg" cx="54" cy="54" r="${r}" stroke="#16845b" stroke-dasharray="${sLen.toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="${(-pLen).toFixed(2)}"></circle>
+          </svg>
+          <div class="wh-donut-center"><strong>${pctDisplay}</strong><small>Terpakai</small></div>
+        </div>
+        <div class="wh-cap-metrics">
+          <div class="wh-cap-metric-row"><span><i class="wh-legend-dot" style="display:inline-block;background:#1677d2;margin-right:5px"></i>PCS</span><b style="color:#1677d2">${fmt(pUsed)}</b></div>
+          <div class="wh-cap-metric-row"><span><i class="wh-legend-dot" style="display:inline-block;background:#16845b;margin-right:5px"></i>SETS</span><b style="color:#16845b">${fmt(sUsed)}</b></div>
+          <div class="wh-cap-metric-row"><span>Total (PCS + SETS)</span><b>${fmt(totalUsed)} / ${hasAnyCap?fmt(totalCap):'?'}</b></div>
+          <div class="wh-cap-metric-row"><span>Sisa Ruang</span><b>${remText}</b></div>
+        </div>
+      </div>
+      <div class="wh-cap-foot">
+        <span>Total otomatis: ${fmt(pUsed)} + ${fmt(sUsed)} = <b>${fmt(totalUsed)}</b> · ${(pcsSt?.itemCount||0)+(setSt?.itemCount||0)} item</span>
+        <div style="display:flex;gap:5px"><button type="button" class="btn small" onclick="openWarehouseCapacityModal('PCS')">⚙ Maks PCS</button><button type="button" class="btn small" onclick="openWarehouseCapacityModal('SETS')">⚙ Maks SET</button></div>
+      </div>
+    </div>`;
+}
+
 function renderWarehouseCapacityGridHtml(capStats){
   const meterSt = capStats.find(s => s.unit === 'METER');
   const yardSt = capStats.find(s => s.unit === 'YARD');
-  const otherStats = capStats.filter(s => s.unit !== 'METER' && s.unit !== 'YARD');
+  const pcsSt = capStats.find(s => s.unit === 'PCS');
+  const setSt = capStats.find(s => s.unit === 'SETS');
+  const combinedUnits = new Set(['METER','YARD','PCS','SETS']);
+  const otherStats = capStats.filter(s => !combinedUnits.has(s.unit));
 
   let html = '';
-  if(meterSt || yardSt){
-    html += renderCombinedMeterYardCard(meterSt, yardSt);
-  }
+  if(meterSt || yardSt) html += renderCombinedMeterYardCard(meterSt, yardSt);
+  if(pcsSt || setSt) html += renderCombinedPcsSetCard(pcsSt, setSt);
   html += otherStats.map(renderWarehouseCapacityDonutCard).join('');
   return html;
 }
@@ -2898,7 +2946,7 @@ function dashboardView(){
             ? `<div class="wh-cap-grid">${renderWarehouseCapacityGridHtml(capStats)}</div>`
             : `<div class="empty">Belum ada data barang atau kapasitas satuan. Klik <b>⚙ Atur Kapasitas Maksimal</b> untuk menambahkan kapasitas gudang per satuan (mis. METER, YARD, PCS).</div>`
           }
-          <div class="legend" style="margin-top:10px"></div>
+          <div class="legend" style="margin-top:10px">Contoh: Jika kapasitas gudang untuk satuan <b>METER</b> diatur <b>100.000</b> dan stok terpakai saat ini <b>78.000</b>, maka grafik menampilkan <b>78,0%</b> terpakai (sisa ruang <b>22.000 METER</b>).</div>
         </section>
       </div>
     </div>
