@@ -2896,6 +2896,13 @@ function dashboardView(){
     ? (capStats.filter(c => c.hasConfiguredCap).reduce((a, c) => a + c.rawPct, 0) / configuredCount)
     : 0;
   const overCapCount = capStats.filter(c => c.hasConfiguredCap && c.rawPct > 100).length;
+  // Utilisasi keseluruhan: total qty semua satuan dibagi total kapasitas maksimum yang sudah diatur.
+  const totalWarehouseUsed = capStats.reduce((sum, c) => sum + num(c.usedQty), 0);
+  const totalWarehouseCapacity = capStats.reduce((sum, c) => sum + (c.hasConfiguredCap ? num(c.savedCap) : 0), 0);
+  const totalWarehouseUtil = totalWarehouseCapacity > 0
+    ? (totalWarehouseUsed / totalWarehouseCapacity) * 100
+    : null;
+  const unconfiguredUnitCount = capStats.filter(c => !c.hasConfiguredCap).length;
 
   const slideIndex = activeDashboardSlide === 1 ? 1 : 0;
 
@@ -2913,10 +2920,7 @@ function dashboardView(){
       <button type="button" role="tab" aria-selected="${slideIndex===0}" title="Halaman 1: Ringkasan Aktivitas" class="dash-dot ${slideIndex===0?'active':''}" onclick="setDashboardSlide(0)"></button>
       <button type="button" role="tab" aria-selected="${slideIndex===1}" title="Halaman 2: Kapasitas Warehouse per Satuan" class="dash-dot ${slideIndex===1?'active':''}" onclick="setDashboardSlide(1)"></button>
     </div>
-    <div class="dash-nav-btns">
-      <button type="button" id="dashPrevBtn" class="dash-nav-arrow" ${slideIndex===0?'disabled':''} onclick="setDashboardSlide(0)">‹ Hal 1</button>
-      <button type="button" id="dashNextBtn" class="dash-nav-arrow" ${slideIndex===1?'disabled':''} onclick="setDashboardSlide(1)">Hal 2 ›</button>
-    </div>
+   
   </div>
   <div class="dash-carousel-viewport" ontouchstart="handleDashTouchStart(event)" ontouchend="handleDashTouchEnd(event)">
     <div class="dash-carousel-track" id="dashCarouselTrack" style="transform:translateX(-${slideIndex * 50}%)">
@@ -2931,8 +2935,8 @@ function dashboardView(){
         <div class="grid">
           ${stat('Jenis Satuan Terdaftar',capStats.length,'⚖')}
           ${stat('Satuan Sudah Diatur Maks',`${configuredCount} / ${capStats.length}`,'✓','green')}
-          ${stat('Rata-rata Utilisasi Gudang',configuredCount ? avgUtil.toFixed(1).replace('.',',')+'%' : '-','◔','orange')}
           ${stat('Satuan Over Kapasitas',overCapCount,'⚠','red')}
+          ${stat('Utilisasi Gudang (Total)',totalWarehouseUtil !== null ? totalWarehouseUtil.toFixed(1).replace('.',',')+'%' : '-','▦','green')}
         </div>
         <section class="panel">
           <div class="panel-head">
@@ -2946,7 +2950,9 @@ function dashboardView(){
             ? `<div class="wh-cap-grid">${renderWarehouseCapacityGridHtml(capStats)}</div>`
             : `<div class="empty">Belum ada data barang atau kapasitas satuan. Klik <b>⚙ Atur Kapasitas Maksimal</b> untuk menambahkan kapasitas gudang per satuan (mis. METER, YARD, PCS).</div>`
           }
-          <div class="legend" style="margin-top:10px">Contoh: Jika kapasitas gudang untuk satuan <b>METER</b> diatur <b>100.000</b> dan stok terpakai saat ini <b>78.000</b>, maka grafik menampilkan <b>78,0%</b> terpakai (sisa ruang <b>22.000 METER</b>).</div>
+          <div class="legend" style="margin-top:10px">
+            
+          </div>
         </section>
       </div>
     </div>
