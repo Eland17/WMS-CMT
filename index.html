@@ -1147,22 +1147,27 @@ body {
 }
 
 
-.inout-dash{display:flex;flex-direction:column;gap:12px}
-.inout-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}
-.inout-kpi{padding:16px;display:flex;flex-direction:column;gap:6px;min-width:0}
-.inout-kpi span{font-size:13px;color:var(--muted)}
-.inout-kpi b{font-size:clamp(18px,2vw,25px);font-weight:800;overflow-wrap:anywhere}
-.inout-kpi small{font-size:11px;color:var(--muted)}
-.inout-chart-panel{padding:16px}
-.inout-legend{display:flex;justify-content:flex-end;gap:20px;flex-wrap:wrap;font-size:12px;margin-bottom:8px}
-.inout-legend span{display:flex;align-items:center;gap:7px}
-.inout-legend i{display:inline-block;width:12px;height:12px;border-radius:50%}
+.inout-dash{display:flex;flex-direction:column;gap:10px}
+.inout-controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.inout-controls select{padding:5px 9px;border:1px solid #d5deea;border-radius:7px;background:white;color:var(--text);font:inherit;font-size:12px;font-weight:600;cursor:pointer}
+body.dark-mode .inout-controls select{background:#16233a;border-color:#2b3e5d;color:#e2e8f0}
+.inout-kpis{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:0}
+.inout-kpi{padding:11px 13px;display:flex;flex-direction:column;gap:3px;min-width:0;margin-bottom:0}
+.inout-kpi span{font-size:12px;color:var(--muted)}
+.inout-kpi b{font-size:clamp(16px,1.7vw,21px);font-weight:800;overflow-wrap:anywhere}
+.inout-kpi small{font-size:10.5px;color:var(--muted)}
+.inout-chart-panel{padding:12px 14px;margin-bottom:0}
+.inout-legend{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;font-size:11.5px;margin-bottom:6px}
+.inout-legend-items{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.inout-legend-items span{display:flex;align-items:center;gap:6px}
+.inout-legend i{display:inline-block;width:10px;height:10px;border-radius:50%}
 .inout-chart-scroll{width:100%;overflow-x:auto}
-.inout-chart-scroll svg{display:block;width:100%;min-width:620px;height:auto;overflow:visible}
-.inout-average{text-align:right;font-size:11px;color:var(--muted);padding-top:8px}
-.inout-footnote{font-size:11px;color:var(--muted);padding:8px 12px;background:var(--panel);border:1px solid var(--line);border-radius:8px}
+.inout-chart-scroll svg{display:block;width:100%;min-width:0;max-height:220px;height:205px;overflow:visible}
+.inout-average{text-align:right;font-size:10.5px;color:var(--muted);padding-top:6px}
+.inout-footnote{font-size:10.5px;color:var(--muted);padding:7px 11px;background:white;border:1px solid var(--line);border-radius:8px}
+body.dark-mode .inout-footnote{background:#111b2e}
 .inout-footnote span{color:#35b982}
-@media(max-width:700px){.inout-kpis{grid-template-columns:1fr}.inout-kpi{padding:12px}.inout-legend{justify-content:flex-start}.dash-carousel-slide{padding:0}}
+@media(max-width:700px){.inout-kpis{grid-template-columns:1fr}.inout-kpi{padding:10px}.inout-legend{justify-content:flex-start}.inout-chart-scroll svg{min-width:520px;height:185px;max-height:195px}.dash-carousel-slide{padding:0}}
 </style>
 </head>
 <body>
@@ -2983,54 +2988,176 @@ function dashboardView(){
   `</div>`;
 }
 
-function renderInOutMonthlyDashboard(currentStock){
-  const year = new Date().getFullYear();
-  const monthNames = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
-  const incoming = Array(12).fill(0), outgoing = Array(12).fill(0);
+let inOutPeriodMode = 'YEAR';
+let inOutSelectedYear = new Date().getFullYear();
+let inOutSelectedMonth = new Date().getMonth();
+
+function setInOutPeriodMode(mode){
+  inOutPeriodMode = mode || 'YEAR';
+  activeDashboardSlide = 2;
+  render();
+}
+function setInOutSelectedYear(yr){
+  inOutSelectedYear = Number(yr) || new Date().getFullYear();
+  activeDashboardSlide = 2;
+  render();
+}
+function setInOutSelectedMonth(mo){
+  inOutSelectedMonth = Number(mo);
+  activeDashboardSlide = 2;
+  render();
+}
+
+function getAvailableTransactionYears(){
+  const curY = new Date().getFullYear();
+  const years = new Set([curY]);
   (db.transactions || []).forEach(t => {
     if(!t || !t.date) return;
-    const d = new Date(String(t.date).slice(0,10) + 'T00:00:00');
-    if(Number.isNaN(d.getTime()) || d.getFullYear() !== year) return;
-    const m = d.getMonth();
-    if(t.type === 'IN') incoming[m] += num(t.qty);
-    else if(t.type === 'OUT') outgoing[m] += num(t.qty);
+    const y = Number(String(t.date).slice(0,4));
+    if(y >= 2000 && y <= 2100) years.add(y);
   });
+  return [...years].sort((a,b) => b - a);
+}
+
+function renderInOutMonthlyDashboard(currentStock){
+  const yearsList = getAvailableTransactionYears();
+  if(!yearsList.includes(inOutSelectedYear)) inOutSelectedYear = yearsList[0];
+  const monthNames = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+  const fullMonthNames = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+
+  let labels = [];
+  let incoming = [];
+  let outgoing = [];
+  let periodTitle = '';
+  let periodBadge = '';
+  let unitDivider = 1;
+  let avgLabel = 'bulan';
+
+  if(inOutPeriodMode === 'MONTH_DAILY'){
+    const yr = inOutSelectedYear;
+    const mo = Math.max(0, Math.min(11, Number(inOutSelectedMonth) || 0));
+    const daysInMonth = new Date(yr, mo + 1, 0).getDate();
+    labels = Array.from({length: daysInMonth}, (_, i) => String(i + 1));
+    incoming = Array(daysInMonth).fill(0);
+    outgoing = Array(daysInMonth).fill(0);
+    (db.transactions || []).forEach(t => {
+      if(!t || !t.date) return;
+      const ds = String(t.date).slice(0,10);
+      const d = new Date(ds + 'T00:00:00');
+      if(Number.isNaN(d.getTime()) || d.getFullYear() !== yr || d.getMonth() !== mo) return;
+      const dayIdx = d.getDate() - 1;
+      if(t.type === 'IN') incoming[dayIdx] += num(t.qty);
+      else if(t.type === 'OUT') outgoing[dayIdx] += num(t.qty);
+    });
+    periodTitle = `Harian · ${fullMonthNames[mo]} ${yr}`;
+    periodBadge = `${monthNames[mo]} ${yr}`;
+    unitDivider = daysInMonth;
+    avgLabel = 'hari';
+  } else if(inOutPeriodMode === 'LAST_6M' || inOutPeriodMode === 'LAST_3M'){
+    const count = inOutPeriodMode === 'LAST_3M' ? 3 : 6;
+    const now = new Date();
+    const buckets = [];
+    for(let i = count - 1; i >= 0; i--){
+      const dt = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      buckets.push({ y: dt.getFullYear(), m: dt.getMonth(), label: `${monthNames[dt.getMonth()]} '${String(dt.getFullYear()).slice(-2)}` });
+    }
+    labels = buckets.map(b => b.label);
+    incoming = Array(count).fill(0);
+    outgoing = Array(count).fill(0);
+    (db.transactions || []).forEach(t => {
+      if(!t || !t.date) return;
+      const d = new Date(String(t.date).slice(0,10) + 'T00:00:00');
+      if(Number.isNaN(d.getTime())) return;
+      const idx = buckets.findIndex(b => b.y === d.getFullYear() && b.m === d.getMonth());
+      if(idx < 0) return;
+      if(t.type === 'IN') incoming[idx] += num(t.qty);
+      else if(t.type === 'OUT') outgoing[idx] += num(t.qty);
+    });
+    periodTitle = `${count} Bulan Terakhir (${labels[0]} – ${labels[labels.length - 1]})`;
+    periodBadge = `${count} Bulan`;
+    unitDivider = count;
+    avgLabel = 'bulan';
+  } else {
+    const yr = inOutSelectedYear;
+    labels = monthNames.slice();
+    incoming = Array(12).fill(0);
+    outgoing = Array(12).fill(0);
+    (db.transactions || []).forEach(t => {
+      if(!t || !t.date) return;
+      const d = new Date(String(t.date).slice(0,10) + 'T00:00:00');
+      if(Number.isNaN(d.getTime()) || d.getFullYear() !== yr) return;
+      const m = d.getMonth();
+      if(t.type === 'IN') incoming[m] += num(t.qty);
+      else if(t.type === 'OUT') outgoing[m] += num(t.qty);
+    });
+    periodTitle = `Tahunan · Januari–Desember ${yr}`;
+    periodBadge = String(yr);
+    unitDivider = 12;
+    avgLabel = 'bulan';
+  }
+
   const totalIn = incoming.reduce((a,b)=>a+b,0);
   const totalOut = outgoing.reduce((a,b)=>a+b,0);
   const maxVal = Math.max(1,...incoming,...outgoing);
-  const chartW=1000, chartH=300, left=58, right=18, top=18, bottom=42;
+  const nPts = Math.max(2, labels.length);
+  const chartW=960, chartH=210, left=54, right=16, top=14, bottom=30;
   const plotW=chartW-left-right, plotH=chartH-top-bottom;
-  const x=i=>left+(plotW/11)*i;
+  const x=i=>left+(plotW/(nPts-1))*i;
   const y=v=>top+plotH-(v/maxVal)*plotH;
   const path=arr=>arr.map((v,i)=>(i?'L':'M')+x(i).toFixed(1)+','+y(v).toFixed(1)).join(' ');
-  const area=(arr)=>path(arr)+` L ${x(11)},${top+plotH} L ${x(0)},${top+plotH} Z`;
+  const area=(arr)=>path(arr)+` L ${x(nPts-1)},${top+plotH} L ${x(0)},${top+plotH} Z`;
   const ticks=4;
   const grid=Array.from({length:ticks+1},(_,i)=>{
     const val=maxVal*i/ticks, yy=y(val);
-    return `<line x1="${left}" y1="${yy}" x2="${chartW-right}" y2="${yy}" stroke="var(--line)" stroke-width="1"/><text x="${left-10}" y="${yy+4}" text-anchor="end" fill="var(--muted)" font-size="12">${fmt(val)}</text>`;
+    return `<line x1="${left}" y1="${yy}" x2="${chartW-right}" y2="${yy}" stroke="var(--line)" stroke-width="1"/><text x="${left-8}" y="${yy+3.5}" text-anchor="end" fill="var(--muted)" font-size="10.5">${fmt(val)}</text>`;
   }).join('');
-  const xLabels=monthNames.map((m,i)=>`<text x="${x(i)}" y="${chartH-12}" text-anchor="middle" fill="var(--muted)" font-size="12">${m}</text>`).join('');
-  const dots=(arr,color)=>arr.map((v,i)=>`<circle cx="${x(i)}" cy="${y(v)}" r="5" fill="${color}" stroke="white" stroke-width="2"><title>${monthNames[i]}: ${fmt(v)}</title></circle>`).join('');
-  const avgIn=totalIn/12, avgOut=totalOut/12;
+  const labelStep = labels.length > 16 ? 2 : 1;
+  const xLabels=labels.map((m,i)=>(i % labelStep === 0 || i === labels.length - 1) ? `<text x="${x(i)}" y="${chartH-8}" text-anchor="middle" fill="var(--muted)" font-size="10.5">${esc(m)}</text>` : '').join('');
+  const dotR = labels.length > 16 ? 3.5 : 4.2;
+  const dots=(arr,color)=>arr.map((v,i)=>`<circle cx="${x(i)}" cy="${y(v)}" r="${dotR}" fill="${color}" stroke="white" stroke-width="1.6"><title>${esc(labels[i])}: ${fmt(v)}</title></circle>`).join('');
+  const avgIn=totalIn/unitDivider, avgOut=totalOut/unitDivider;
+
+  const yearOptions = yearsList.map(yr => `<option value="${yr}" ${yr===inOutSelectedYear?'selected':''}>Tahun ${yr}</option>`).join('');
+  const monthOptions = fullMonthNames.map((mn, idx) => `<option value="${idx}" ${idx===inOutSelectedMonth?'selected':''}>${mn}</option>`).join('');
+
   return `<div class="inout-dash">
-    <div class="panel-head" style="margin-bottom:12px"><div><h3>Grafik Barang Masuk & Keluar</h3><div class="muted">Laporan arus barang bulanan · Januari–Desember ${year}</div></div><span class="pill info">${year}</span></div>
+    <div class="panel-head" style="margin-bottom:4px">
+      <div><h3>Grafik Barang Masuk & Keluar</h3><div class="muted" style="font-size:12px">Laporan arus barang · ${esc(periodTitle)}</div></div>
+      <div class="inout-controls">
+        <select aria-label="Pilih mode periode" onchange="setInOutPeriodMode(this.value)">
+          <option value="YEAR" ${inOutPeriodMode==='YEAR'?'selected':''}>Per Tahun (12 Bulan)</option>
+          <option value="LAST_6M" ${inOutPeriodMode==='LAST_6M'?'selected':''}>6 Bulan Terakhir</option>
+          <option value="LAST_3M" ${inOutPeriodMode==='LAST_3M'?'selected':''}>3 Bulan Terakhir</option>
+          <option value="MONTH_DAILY" ${inOutPeriodMode==='MONTH_DAILY'?'selected':''}>Harian per Bulan</option>
+        </select>
+        ${inOutPeriodMode==='MONTH_DAILY' ? `<select aria-label="Pilih bulan" onchange="setInOutSelectedMonth(this.value)">${monthOptions}</select>` : ''}
+        ${(inOutPeriodMode==='YEAR' || inOutPeriodMode==='MONTH_DAILY') ? `<select aria-label="Pilih tahun" onchange="setInOutSelectedYear(this.value)">${yearOptions}</select>` : ''}
+        <span class="pill info">${esc(periodBadge)}</span>
+      </div>
+    </div>
     <div class="grid inout-kpis">
-      <div class="panel inout-kpi"><span>⇩ Total Barang Masuk</span><b style="color:#20a875">${fmt(totalIn)} unit</b><small>Rata-rata ${fmt(avgIn)} / bulan</small></div>
-      <div class="panel inout-kpi"><span>⇧ Total Barang Keluar</span><b style="color:#287eaa">${fmt(totalOut)} unit</b><small>Rata-rata ${fmt(avgOut)} / bulan</small></div>
+      <div class="panel inout-kpi"><span>⇩ Total Barang Masuk</span><b style="color:#20a875">${fmt(totalIn)} unit</b><small>Rata-rata ${fmt(avgIn)} / ${avgLabel}</small></div>
+      <div class="panel inout-kpi"><span>⇧ Total Barang Keluar</span><b style="color:#287eaa">${fmt(totalOut)} unit</b><small>Rata-rata ${fmt(avgOut)} / ${avgLabel}</small></div>
       <div class="panel inout-kpi"><span>▣ Stok Saat Ini</span><b>${fmt(currentStock)} unit</b><small>Akumulasi stok seluruh material</small></div>
     </div>
     <section class="panel inout-chart-panel">
-      <div class="inout-legend"><span><i style="background:#35b982"></i>Barang Masuk (Incoming)</span><span><i style="background:#347fa8"></i>Barang Keluar (Outgoing)</span></div>
-      <div class="inout-chart-scroll"><svg viewBox="0 0 ${chartW} ${chartH}" role="img" aria-label="Grafik garis barang masuk dan keluar bulanan">
-        <defs><linearGradient id="inArea" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stop-color="#35b982" stop-opacity=".25"/><stop offset="100%" stop-color="#35b982" stop-opacity="0"/></linearGradient><linearGradient id="outArea" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stop-color="#347fa8" stop-opacity=".20"/><stop offset="100%" stop-color="#347fa8" stop-opacity="0"/></linearGradient></defs>
+      <div class="inout-legend">
+        <span class="muted" style="font-size:11px">Periode: <b>${esc(periodTitle)}</b></span>
+        <div class="inout-legend-items">
+          <span><i style="background:#35b982"></i>Barang Masuk (Incoming)</span>
+          <span><i style="background:#347fa8"></i>Barang Keluar (Outgoing)</span>
+        </div>
+      </div>
+      <div class="inout-chart-scroll"><svg viewBox="0 0 ${chartW} ${chartH}" role="img" aria-label="Grafik garis barang masuk dan keluar">
+        <defs><linearGradient id="inArea" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stop-color="#35b982" stop-opacity=".22"/><stop offset="100%" stop-color="#35b982" stop-opacity="0"/></linearGradient><linearGradient id="outArea" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stop-color="#347fa8" stop-opacity=".18"/><stop offset="100%" stop-color="#347fa8" stop-opacity="0"/></linearGradient></defs>
         ${grid}<path d="${area(outgoing)}" fill="url(#outArea)"/><path d="${area(incoming)}" fill="url(#inArea)"/>
-        <path d="${path(incoming)}" fill="none" stroke="#35b982" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-        <path d="${path(outgoing)}" fill="none" stroke="#347fa8" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="${path(incoming)}" fill="none" stroke="#35b982" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="${path(outgoing)}" fill="none" stroke="#347fa8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
         ${dots(incoming,'#35b982')}${dots(outgoing,'#347fa8')}${xLabels}
       </svg></div>
-      <div class="inout-average">Garis rata-rata bulanan: Masuk ${fmt(avgIn)} · Keluar ${fmt(avgOut)}</div>
+      <div class="inout-average">Rata-rata per ${avgLabel}: Masuk ${fmt(avgIn)} · Keluar ${fmt(avgOut)}</div>
     </section>
-    <div class="inout-footnote"><span>●</span> Data dihitung dari transaksi barang masuk dan keluar pada tahun ${year} berdasarkan tanggal transaksi.</div>
+    <div class="inout-footnote"><span>●</span> Data dihitung otomatis dari transaksi barang masuk dan keluar sesuai periode terpilih.</div>
   </div>`;
 }
 
