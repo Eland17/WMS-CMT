@@ -6427,232 +6427,39 @@ function purchaseOrderView(){
 }
 let draftPoLines=[];
 let currentPoEditId='';
-let draftPoMeta={number:'',date:'',supplier:'',note:''};
-
 function blankPoLine(){return {id:id('POL'),itemId:'',qty:0,note:''};}
-
-function poNumberComboOptions(){
-  const seen=new Set();
-  const opts=[];
-  (db.purchaseOrders||[]).forEach(po=>{
-    const numStr=String(po?.number||'').trim();
-    if(!numStr) return;
-    const key=numStr.toLowerCase();
-    if(seen.has(key)) return;
-    seen.add(key);
-    opts.push({
-      value:numStr,
-      label:numStr,
-      sub:`Supplier: ${po.supplier||'-'} · Status: ${poStatus(po)} · ${(po.lines||[]).length} item`,
-      searchText:`${numStr} ${po.supplier||''}`
-    });
-  });
-  (db.spks||[]).forEach(spk=>{
-    const poStr=String(spk?.poNo||'').trim();
-    if(!poStr) return;
-    const key=poStr.toLowerCase();
-    if(seen.has(key)) return;
-    seen.add(key);
-    opts.push({
-      value:poStr,
-      label:poStr,
-      sub:`Dari SPK ${spk.spkNo||'-'} · Style: ${spk.style||'-'}`,
-      searchText:`${poStr} ${spk.spkNo||''} ${spk.style||''}`
-    });
-  });
-  return opts;
-}
-
-function poSupplierComboOptions(){
-  const seen=new Set();
-  const opts=[];
-  (db.purchaseOrders||[]).forEach(po=>{
-    const sup=String(po?.supplier||'').trim();
-    if(!sup) return;
-    const key=sup.toLowerCase();
-    if(seen.has(key)) return;
-    seen.add(key);
-    opts.push({
-      value:sup,
-      label:sup,
-      sub:`Riwayat PO: ${po.number||'-'}`,
-      searchText:`${sup} ${po.number||''}`
-    });
-  });
-  return opts;
-}
-
-function mountPoFreeCombo(comboId, options, initialVal, placeholder, onValueChange){
-  const curVal=String(initialVal??'');
-  mountSearchableCombo(comboId,{
-    options:options,
-    value:curVal,
-    placeholder:placeholder,
-    onChange:val=>onValueChange(val)
-  });
-  const el=document.getElementById(comboId);
-  const inp=el?.querySelector('.wms-combo-input');
-  if(inp && curVal){
-    inp.value=curVal;
-  }
-  if(wmsCombos[comboId]){
-    wmsCombos[comboId].value=curVal;
-  }
-  if(inp){
-    const prevInputHandler=inp.oninput;
-    inp.oninput=function(ev){
-      const typed=String(this.value||'');
-      if(wmsCombos[comboId]){
-        wmsCombos[comboId].value=typed;
-      }
-      onValueChange(typed);
-      if(typeof prevInputHandler==='function') prevInputHandler.call(this,ev);
-    };
-  }
-}
-
-function getPoComboValue(comboId, fallbackVal=''){
-  const el=document.getElementById(comboId);
-  const inpVal=el?.querySelector('.wms-combo-input')?.value;
-  if(inpVal!==undefined && inpVal!==null) return String(inpVal);
-  if(wmsCombos[comboId]) return String(wmsCombos[comboId].value||'');
-  return String(fallbackVal||'');
-}
-
-function syncPoHeaderAndLines(){
-  draftPoMeta={
-    number:getPoComboValue('poNumberCombo', draftPoMeta.number),
-    date:document.getElementById('poDate')?.value ?? draftPoMeta.date,
-    supplier:getPoComboValue('poSupplierCombo', draftPoMeta.supplier),
-    note:document.getElementById('poNote')?.value ?? draftPoMeta.note
-  };
-  draftPoLines=draftPoLines.map(l=>{
+function mountPoItemCombos(lines){
+  const opts=itemComboOptions();
+  (lines||[]).forEach(l=>{
     const cid='pol_combo_'+l.id;
-    const itemVal=wmsCombos[cid] ? getComboValue(cid) : (document.getElementById('pol_item_'+l.id)?.value || l.itemId);
-    const qtyEl=document.getElementById('pol_qty_'+l.id);
-    const noteEl=document.getElementById('pol_note_'+l.id);
-    return {
-      ...l,
-      itemId:itemVal,
-      qty:qtyEl ? num(qtyEl.value) : num(l.qty),
-      note:noteEl ? noteEl.value : (l.note||'')
-    };
-  });
-}
-
-function renderPurchaseOrderModal(titleText){
-  const body=`
-    <div class="form-grid" style="margin-bottom:12px">
-      <div class="field">
-        <label>No. Purchase Order * (Ketik / Dropdown)</label>
-        <div id="poNumberCombo"></div>
-      </div>
-      <div class="field">
-        <label>Tanggal *</label>
-        <input id="poDate" type="date" value="${esc(draftPoMeta.date)}">
-      </div>
-      <div class="field">
-        <label>Supplier * (Ketik / Dropdown)</label>
-        <div id="poSupplierCombo"></div>
-      </div>
-      <div class="field">
-        <label>Keterangan</label>
-        <input id="poNote" value="${esc(draftPoMeta.note||'')}" placeholder="Catatan PO / pengiriman...">
-      </div>
-    </div>
-    <div class="sub-card">
-      <div class="sub-card-head">
-        <b>Detail Material PO</b>
-        <button type="button" class="btn small primary" onclick="addPoLine()">＋ Tambah Item</button>
-      </div>
-      <div class="table-wrap" style="background:white">
-        <table class="mini-table">
-          <thead>
-            <tr>
-              <th style="min-width:280px">Material * (Ketik / Dropdown)</th>
-              <th style="width:130px">Qty Order *</th>
-              <th style="min-width:160px">Keterangan</th>
-              <th style="width:42px"></th>
-            </tr>
-          </thead>
-          <tbody>
-            ${draftPoLines.map(l=>`<tr>
-              <td><div id="pol_combo_${l.id}" style="min-width:260px"></div></td>
-              <td><input id="pol_qty_${l.id}" type="number" min="0.000001" step="any" value="${num(l.qty)}"></td>
-              <td><input id="pol_note_${l.id}" value="${esc(l.note||'')}" placeholder="Catatan item..."></td>
-              <td><button type="button" class="btn small danger" onclick="removePoLine('${l.id}')">×</button></td>
-            </tr>`).join('')}
-          </tbody>
-        </table>
-      </div>
-    </div>`;
-
-  openModal(titleText,body,'Simpan PO',()=>savePurchaseOrder(currentPoEditId),{wide:true});
-
-  mountPoFreeCombo(
-    'poNumberCombo',
-    poNumberComboOptions(),
-    draftPoMeta.number,
-    'Ketik No. PO (mis. PO-2026-001) atau pilih dari daftar...',
-    val=>{ draftPoMeta.number=val; }
-  );
-  mountPoFreeCombo(
-    'poSupplierCombo',
-    poSupplierComboOptions(),
-    draftPoMeta.supplier,
-    'Ketik nama supplier atau pilih dari daftar...',
-    val=>{ draftPoMeta.supplier=val; }
-  );
-
-  const matOpts=itemComboOptions();
-  draftPoLines.forEach(l=>{
-    mountSearchableCombo('pol_combo_'+l.id,{
-      options:matOpts,
-      value:l.itemId,
-      placeholder:'Ketik kode / nama material...',
+    mountSearchableCombo(cid,{
+      options:opts,
+      value:l.itemId||'',
+      placeholder:'Ketik kode / nama material atau klik panah...',
       onChange:val=>{
         const target=draftPoLines.find(x=>x.id===l.id);
-        if(target) target.itemId=val;
+        if(target) target.itemId=val||'';
       }
     });
   });
 }
-
+function renderPoModalForm(modalTitle, poId, vals, lines){
+  const body=`<div class="form-grid" style="margin-bottom:12px"><div class="field"><label>No. Purchase Order *</label><input id="poNumber" value="${esc(vals.number)}" placeholder="Contoh: PO-2026-001"></div><div class="field"><label>Tanggal *</label><input id="poDate" type="date" value="${esc(vals.date)}"></div><div class="field"><label>Supplier *</label><input id="poSupplier" value="${esc(vals.supplier)}" placeholder="Nama supplier"></div><div class="field"><label>Keterangan</label><input id="poNote" value="${esc(vals.note||'')}"></div></div><div class="sub-card"><div class="sub-card-head"><b>Detail Material PO</b><button type="button" class="btn small primary" onclick="addPoLine()">＋ Tambah Item</button></div><div class="table-wrap" style="background:white"><table class="mini-table"><thead><tr><th style="min-width:320px">Material * (Ketik / Dropdown)</th><th style="width:140px">Qty Order *</th><th>Keterangan</th><th style="width:42px"></th></tr></thead><tbody>${lines.map(l=>`<tr><td><div id="pol_combo_${l.id}" style="min-width:300px"></div></td><td><input id="pol_qty_${l.id}" type="number" min="0.000001" step="any" value="${num(l.qty)}"></td><td><input id="pol_note_${l.id}" value="${esc(l.note||'')}"></td><td><button type="button" class="btn small danger" onclick="removePoLine('${l.id}')">×</button></td></tr>`).join('')}</tbody></table></div></div>`;
+  openModal(modalTitle,body,'Simpan PO',()=>savePurchaseOrder(poId),{wide:true});
+  mountPoItemCombos(lines);
+}
 function openPurchaseOrder(poId=''){
  currentPoEditId=poId||'';
  const po=(db.purchaseOrders||[]).find(x=>x.id===poId)||{number:'',date:new Date().toISOString().slice(0,10),supplier:'',note:'',lines:[blankPoLine()]};
  if(poId && (po.lines||[]).some(l=>poReceivedQty(po,l)>0)) return toast('PO yang sudah memiliki penerimaan tidak dapat diedit agar histori penerimaan tetap konsisten.');
- draftPoMeta={
-   number:po.number||'',
-   date:po.date||new Date().toISOString().slice(0,10),
-   supplier:po.supplier||'',
-   note:po.note||''
- };
  draftPoLines=(po.lines||[]).map(l=>({...l}));if(!draftPoLines.length)draftPoLines=[blankPoLine()];
- renderPurchaseOrderModal(poId?'Edit Purchase Order':'Buat Purchase Order');
+ renderPoModalForm(poId?'Edit Purchase Order':'Buat Purchase Order', poId, {number:po.number,date:po.date,supplier:po.supplier,note:po.note||''}, draftPoLines);
 }
-function syncPoLines(){syncPoHeaderAndLines();}
-function addPoLine(){syncPoHeaderAndLines();draftPoLines.push(blankPoLine());openPurchaseOrderDraftRefresh();}
-function removePoLine(lineId){syncPoHeaderAndLines();if(draftPoLines.length<=1)return toast('Minimal satu item PO');draftPoLines=draftPoLines.filter(l=>l.id!==lineId);openPurchaseOrderDraftRefresh();}
-function openPurchaseOrderDraftRefresh(){
-  syncPoHeaderAndLines();
-  renderPurchaseOrderModal(currentPoEditId?'Edit Purchase Order':'Buat Purchase Order');
-}
-function savePurchaseOrder(poId){
-  syncPoHeaderAndLines();
-  const number=String(draftPoMeta.number||'').trim();
-  const date=String(draftPoMeta.date||'').trim();
-  const supplier=String(draftPoMeta.supplier||'').trim();
-  const lines=draftPoLines.filter(l=>l.itemId&&l.qty>0);
-  if(!number||!date||!supplier)return toast('No. PO, tanggal, dan supplier wajib diisi');
-  if(!lines.length)return toast('Isi minimal satu material dengan Qty Order lebih dari 0');
-  if((db.purchaseOrders||[]).some(p=>p.number.toLowerCase()===number.toLowerCase()&&p.id!==poId))return toast('Nomor PO sudah digunakan');
-  const obj={id:poId||id('PO'),number,date,supplier,note:String(draftPoMeta.note||'').trim(),lines:lines.map(l=>({id:l.id,itemId:l.itemId,qty:num(l.qty),note:l.note||''}))};
-  db.purchaseOrders=db.purchaseOrders||[];
-  if(poId)db.purchaseOrders=db.purchaseOrders.map(p=>p.id===poId?obj:p);
-  else db.purchaseOrders.push(obj);
-  closeModal();saveDB();toast('Purchase Order berhasil disimpan');
-}
+function syncPoLines(){draftPoLines=draftPoLines.map(l=>{const cid='pol_combo_'+l.id;const itemVal=wmsCombos[cid]?getComboValue(cid):l.itemId;return {...l,itemId:itemVal||'',qty:num(document.getElementById('pol_qty_'+l.id)?.value??l.qty),note:document.getElementById('pol_note_'+l.id)?.value??l.note};});}
+function addPoLine(){syncPoLines();draftPoLines.push(blankPoLine());openPurchaseOrderDraftRefresh();}
+function removePoLine(lineId){syncPoLines();if(draftPoLines.length<=1)return toast('Minimal satu item PO');draftPoLines=draftPoLines.filter(l=>l.id!==lineId);openPurchaseOrderDraftRefresh();}
+function openPurchaseOrderDraftRefresh(){const vals={number:document.getElementById('poNumber')?.value||'',date:document.getElementById('poDate')?.value||'',supplier:document.getElementById('poSupplier')?.value||'',note:document.getElementById('poNote')?.value||''};const current=draftPoLines.map(l=>({...l}));renderPoModalForm(currentPoEditId?'Edit Purchase Order':'Buat Purchase Order', currentPoEditId, vals, current);}
+function savePurchaseOrder(poId){syncPoLines();const number=document.getElementById('poNumber')?.value.trim(),date=document.getElementById('poDate')?.value,supplier=document.getElementById('poSupplier')?.value.trim();const lines=draftPoLines.filter(l=>l.itemId&&l.qty>0);if(!number||!date||!supplier)return toast('No. PO, tanggal, dan supplier wajib diisi');if(!lines.length)return toast('Isi minimal satu material dengan Qty Order lebih dari 0');if((db.purchaseOrders||[]).some(p=>p.number.toLowerCase()===number.toLowerCase()&&p.id!==poId))return toast('Nomor PO sudah digunakan');const obj={id:poId||id('PO'),number,date,supplier,note:document.getElementById('poNote')?.value.trim()||'',lines:lines.map(l=>({id:l.id,itemId:l.itemId,qty:num(l.qty),note:l.note||''}))};db.purchaseOrders=db.purchaseOrders||[];if(poId)db.purchaseOrders=db.purchaseOrders.map(p=>p.id===poId?obj:p);else db.purchaseOrders.push(obj);closeModal();saveDB();toast('Purchase Order berhasil disimpan');}
 function viewPurchaseOrder(poId){const po=db.purchaseOrders.find(p=>p.id===poId);if(!po)return;const lines=po.lines||[];const body=`<div class="settings-note"><b>${esc(po.number)}</b> · ${esc(po.date)} · Supplier: <b>${esc(po.supplier)}</b> · Status: ${poStatusPill(poStatus(po))}<div style="margin-top:8px"><b>Keterangan PO:</b> ${esc(po.note||'-')}</div></div><div class="table-wrap" style="margin-top:12px"><table><thead><tr><th>Material</th><th class="num">Qty Order</th><th class="num">Qty Diterima</th><th class="num">Sisa / BLC</th><th>Satuan</th><th>Keterangan</th></tr></thead><tbody>${lines.map(l=>{const it=itemObj(l.itemId),rec=poReceivedQty(po,l),blc=num(l.qty)-rec;const blcCell=blc<-1e-7?`<span style="color:var(--blue)">+${fmt(Math.abs(blc))} (Lebih)</span>`:fmt(blc);return `<tr><td>${esc(it?.code||'-')} - ${esc(it?.name||'Material tidak ditemukan')}</td><td class="num">${fmt(l.qty)}</td><td class="num">${fmt(rec)}</td><td class="num"><b>${blcCell}</b></td><td>${esc(it?.unit||'-')}</td><td>${esc(l.note||'-')}</td></tr>`}).join('')}</tbody></table></div>`;openModal('Detail Purchase Order',body,'Tutup',closeModal,{wide:true,hideCancel:true});}
 function deletePurchaseOrder(poId){const po=db.purchaseOrders.find(p=>p.id===poId);if(!po)return;if(db.transactions.some(t=>t.type==='IN'&&t.poId===poId))return toast('PO tidak dapat dihapus karena sudah memiliki penerimaan barang');if(confirm(`Hapus PO ${po.number}?`)){db.purchaseOrders=db.purchaseOrders.filter(p=>p.id!==poId);saveDB();toast('PO dihapus');}}
 function poLineComboOptions(){
