@@ -1186,6 +1186,7 @@ body.dark-mode .inout-footnote{background:#111b2e}
   <button data-page="locations"><span class="ico">⌖</span>Gudang & Rack</button>
   <div class="nav-label">TRANSAKSI</div>
   <button data-page="warehouse_spk"><span class="ico">📦</span>WH · SPK & Request</button>
+  <button data-page="purchase_orders"><span class="ico">🧾</span>Purchase Order</button>
   <button data-page="receiving"><span class="ico">⇩</span>Barang Masuk</button>
   <button data-page="issuing"><span class="ico">⇧</span>Barang Keluar</button>
   <button data-page="transfer"><span class="ico">⇄</span>Transfer Rack</button>
@@ -1225,12 +1226,12 @@ const ROLE_PERMISSIONS={
   ADMIN:{
     label:'ADMIN',
     desc:'Akses penuh semua menu, master data, transaksi, SPK, cutting & pengaturan',
-    pages:['dashboard','warehouse_spk','spk','cutting','items','buyers','locations','receiving','issuing','transfer','stock','stockcard','opname','reports','settings']
+    pages:['dashboard','warehouse_spk','spk','cutting','items','buyers','locations','purchase_orders','receiving','issuing','transfer','stock','stockcard','opname','reports','settings']
   },
   GUDANG:{
     label:'GUDANG (WH)',
     desc:'Monitoring SPK & request cutting, barang masuk/keluar, transfer rack, stok, kartu stok & opname',
-    pages:['dashboard','warehouse_spk','items','locations','receiving','issuing','transfer','stock','stockcard','opname','reports']
+    pages:['dashboard','warehouse_spk','items','locations','purchase_orders','receiving','issuing','transfer','stock','stockcard','opname','reports']
   },
   CUTTING_PPIC:{
     label:'CUTTING',
@@ -1667,6 +1668,7 @@ const blank=()=>({
   buyers:[],
   locations:[{...DEFAULT_LOC}],
   transactions:[],
+  purchaseOrders:[],
   opnames:[],
   spks:[],
   cuttingRequests:[],
@@ -1698,7 +1700,7 @@ function loadDB(){
     const spks=Array.isArray(parsed.spks)?parsed.spks.map(normalizeSpk):[];
     const cuttingRequests=Array.isArray(parsed.cuttingRequests)?parsed.cuttingRequests.map(normalizeCuttingReq):[];
     const warehouseCapacities=(parsed.warehouseCapacities && typeof parsed.warehouseCapacities==='object' && !Array.isArray(parsed.warehouseCapacities))?parsed.warehouseCapacities:{};
-    const base={...blank(),...parsed,items,locations,spks,cuttingRequests,warehouseCapacities};
+    const base={...blank(),...parsed,items,locations,spks,cuttingRequests,warehouseCapacities,purchaseOrders:Array.isArray(parsed.purchaseOrders)?parsed.purchaseOrders:[]};
     base.transactions=normalizeTransactionsByItemCode(base.transactions, base.items);
     return base;
   }catch(e){return blank()}
@@ -2406,6 +2408,7 @@ function render(){
     items:'Master Barang',
     buyers:'Master Buyer',
     locations:'Gudang & Rack',
+    purchase_orders:'Purchase Order',
     receiving:'Barang Masuk',
     issuing:'Barang Keluar',
     transfer:'Transfer Rack',
@@ -2424,6 +2427,7 @@ function render(){
     items:itemsView,
     buyers:buyersView,
     locations:locationsView,
+    purchase_orders:purchaseOrderView,
     receiving:()=>transactionView('IN'),
     issuing:()=>transactionView('OUT'),
     transfer:transferView,
@@ -6172,6 +6176,9 @@ function openMultiReceivingModal(){
 }
 function syncMultiInFromDom(){
   draftMultiIn=draftMultiIn.map(r=>{
+const poComboId='in_po_combo_'+r.tempId;
+    const poVal=wmsCombos[poComboId] ? getComboValue(poComboId) : (r.poId && r.poLineId ? r.poId+'::'+r.poLineId : '');
+    const [poIdVal, poLineIdVal]=String(poVal||'').split('::');
     const comboId='in_combo_'+r.tempId;
     const elItem=document.getElementById('in_item_'+r.tempId);
     const elBuyerHidden=document.getElementById('in_buyer_id_'+r.tempId);
@@ -6189,7 +6196,8 @@ function syncMultiInFromDom(){
       buyerLabel: it ? buyerName(resolvedBuyer) : (elBuyerText ? elBuyerText.value : (r.buyerLabel||'-')),
       locId: elLoc ? elLoc.value : r.locId,
       qty: elQty ? num(elQty.value) : r.qty,
-      note: elNote ? elNote.value : r.note
+      note: elNote ? elNote.value : r.note,
+      poId:r.poId||'', poLineId:r.poLineId||''
     };
   });
 }
@@ -6280,7 +6288,8 @@ function renderMultiReceivingModal(presetDate=null,presetNum=null,presetBuyer=nu
         <thead>
           <tr>
             <th style="width:36px">#</th>
-            <th style="width:100%;min-width:420px">Barang * (Ketik / Dropdown)</th>
+            <th style="min-width:260px">Referensi PO (Ketik / Dropdown)</th>
+            <th style="width:100%;min-width:380px">Barang * (Ketik / Dropdown)</th>
             <th style="width:1%;white-space:nowrap">Buyer (Otomatis Item)</th>
             <th style="width:1%;white-space:nowrap">Gudang / Rack</th>
             <th style="width:88px">Qty Masuk *</th>
@@ -6297,6 +6306,7 @@ function renderMultiReceivingModal(presetDate=null,presetNum=null,presetBuyer=nu
             const buyerCols=Math.max(8, Math.min(28, String(effectiveBuyerText||'-').length + 2));
             return `<tr>
               <td><b>${idx+1}</b></td>
+              <td><div id="in_po_combo_${r.tempId}" style="min-width:250px"></div></td>
               <td><div id="in_combo_${r.tempId}"></div></td>
               <td>
                 <input type="hidden" id="in_buyer_id_${r.tempId}" value="${esc(effectiveBuyer)}">
@@ -6312,13 +6322,21 @@ function renderMultiReceivingModal(presetDate=null,presetNum=null,presetBuyer=nu
         </tbody>
       </table>
     </div>
-    <small class="muted" style="display:block;margin-top:6px">Kolom Buyer terisi otomatis mengikuti item yang dipilih pada Master Barang.</small>
+    <small class="muted" style="display:block;margin-top:6px">Kolom Buyer terisi otomatis mengikuti item yang dipilih pada Master Barang. Qty masuk dapat melebihi sisa/BLC PO jika diperlukan.</small>
   </div>`;
 
   openModal('Multi Input Barang Masuk',body,'Simpan Penerimaan',saveMultiReceivingModal,{wide:true});
 
   const opts=itemComboOptions();
+  const poOpts=poLineComboOptions();
   draftMultiIn.forEach(r=>{
+    const curPoVal=(r.poId && r.poLineId) ? (r.poId+'::'+r.poLineId) : '';
+    mountSearchableCombo('in_po_combo_'+r.tempId, {
+      options:poOpts,
+      value:curPoVal,
+      placeholder:'Ketik No. PO / material...',
+      onChange:val=>onMultiInPoLineChange(r.tempId, val)
+    });
     mountSearchableCombo('in_combo_'+r.tempId, {
       options:opts,
       value:r.itemId,
@@ -6327,6 +6345,7 @@ function renderMultiReceivingModal(presetDate=null,presetNum=null,presetBuyer=nu
     });
   });
 }
+
 function saveMultiReceivingModal(){
   syncMultiInFromDom();
   const dateVal=document.getElementById('inDate')?.value || new Date().toISOString().slice(0,10);
@@ -6337,12 +6356,28 @@ function saveMultiReceivingModal(){
   const validRows=draftMultiIn.filter(r=>r.itemId && num(r.qty)>0);
   if(!validRows.length) return toast('Pilih barang dan isi Qty Masuk lebih dari 0 pada minimal 1 baris');
 
-  const now=Date.now();
+  for(const r of validRows){
+    if(!r.poId || !r.poLineId) continue;
+    const po=db.purchaseOrders.find(p=>p.id===r.poId),ln=po?.lines.find(x=>x.id===r.poLineId),it=itemObj(r.itemId);
+    if(!ln || !it || ln.itemId!==it.id) return toast('Referensi PO tidak valid untuk salah satu item penerimaan');
+  }
+
+ const now=Date.now();
   validRows.forEach((r,i)=>{
     const it=itemObj(r.itemId);
     if(!it) return;
     const chosenBuyer=it.buyerId || r.buyerId || defBuyer || '';
     const chosenLoc=resolveLocId(r.locId || defLoc || it.locId || '');
+
+    // Gabungkan No. PO otomatis ke Keterangan jika memilih Referensi PO
+    const poObj = r.poId ? (db.purchaseOrders||[]).find(p=>p.id===r.poId) : null;
+    const poPrefix = poObj?.number ? `PO: ${poObj.number}` : '';
+    const rawNote = String(r.note||'').trim();
+    const finalNote = poPrefix
+      ? (rawNote && !rawNote.toLowerCase().includes(poObj.number.toLowerCase())
+          ? `${poPrefix} - ${rawNote}`
+          : (rawNote || poPrefix))
+      : rawNote;
 
     db.transactions.push({
       id:id('TRX'),
@@ -6355,7 +6390,8 @@ function saveMultiReceivingModal(){
       qty:num(r.qty),
       unit:it.unit,
       locId:chosenLoc,
-      note:r.note.trim(),
+      note:finalNote,
+      poId:r.poId||'', poLineId:r.poLineId||'',
       created:now+i
     });
 
@@ -6367,6 +6403,86 @@ function saveMultiReceivingModal(){
   closeModal();
   saveDB();
   toast(`${validRows.length} item barang masuk tersimpan (${docNo})`);
+}
+
+/* ==================== PURCHASE ORDER & LINK BARANG MASUK ==================== */
+function poReceivedQty(po,line){
+  return db.transactions.filter(t=>t.type==='IN' && t.poId===po.id && t.poLineId===line.id).reduce((a,t)=>a+num(t.qty),0);
+}
+function poStatus(po){
+  const total=(po.lines||[]).reduce((a,l)=>a+num(l.qty),0);
+  const received=(po.lines||[]).reduce((a,l)=>a+poReceivedQty(po,l),0);
+  if(received<=0) return 'OPEN';
+  return received>=total-1e-7?'CLOSED':'PARTIAL';
+}
+function poStatusPill(st){return st==='CLOSED'?'<span class="pill ok">CLOSED</span>':st==='PARTIAL'?'<span class="pill warn">PARTIAL</span>':'<span class="pill info">OPEN</span>';}
+function purchaseOrderView(){
+ const rows=[...(db.purchaseOrders||[])].sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
+ return head('Purchase Order','Kelola pesanan pembelian material dan pantau penerimaan dari supplier',`<button class="btn primary" onclick="openPurchaseOrder()">＋ Buat Purchase Order</button>`)+
+ `<section class="panel"><div class="toolbar"><input placeholder="Cari No. PO / supplier / barang..." oninput="filterTable('poTable',this.value)"></div><div class="table-wrap"><table id="poTable" data-paginate="15"><thead><tr><th>Tanggal</th><th>No. PO</th><th>Supplier</th><th>Jumlah Item</th><th class="num">Qty Order</th><th class="num">Qty Diterima</th><th class="num">Sisa / BLC</th><th>Status</th><th>Aksi</th></tr></thead><tbody>${rows.map(po=>{
+   const ordered=(po.lines||[]).reduce((a,l)=>a+num(l.qty),0),received=(po.lines||[]).reduce((a,l)=>a+poReceivedQty(po,l),0),blc=ordered-received,st=poStatus(po);
+   const blcText=blc<-1e-7?`<span style="color:var(--blue);font-weight:700">+${fmt(Math.abs(blc))}</span>`:fmt(blc);
+   return `<tr><td>${esc(po.date||'-')}</td><td><b>${esc(po.number)}</b></td><td>${esc(po.supplier||'-')}</td><td>${(po.lines||[]).length}</td><td class="num">${fmt(ordered)}</td><td class="num">${fmt(received)}</td><td class="num">${blcText}</td><td>${poStatusPill(st)}</td><td><button class="btn small" onclick="viewPurchaseOrder('${po.id}')">Detail</button> <button class="btn small" onclick="openPurchaseOrder('${po.id}')" ${st==='CLOSED'?'disabled':''}>Edit</button> <button class="btn small danger" onclick="deletePurchaseOrder('${po.id}')">Hapus</button></td></tr>`;
+ }).join('')||'<tr><td colspan="9" class="empty">Belum ada Purchase Order</td></tr>'}</tbody></table></div></section>`;
+}
+let draftPoLines=[];
+let currentPoEditId='';
+function blankPoLine(){return {id:id('POL'),itemId:'',qty:0,note:''};}
+function openPurchaseOrder(poId=''){
+ currentPoEditId=poId||'';
+ const po=(db.purchaseOrders||[]).find(x=>x.id===poId)||{number:'',date:new Date().toISOString().slice(0,10),supplier:'',note:'',lines:[blankPoLine()]};
+ if(poId && (po.lines||[]).some(l=>poReceivedQty(po,l)>0)) return toast('PO yang sudah memiliki penerimaan tidak dapat diedit agar histori penerimaan tetap konsisten.');
+ draftPoLines=(po.lines||[]).map(l=>({...l}));if(!draftPoLines.length)draftPoLines=[blankPoLine()];
+ const body=`<div class="form-grid" style="margin-bottom:12px"><div class="field"><label>No. Purchase Order *</label><input id="poNumber" value="${esc(po.number)}" placeholder="Contoh: PO-2026-001"></div><div class="field"><label>Tanggal *</label><input id="poDate" type="date" value="${esc(po.date)}"></div><div class="field"><label>Supplier *</label><input id="poSupplier" value="${esc(po.supplier)}" placeholder="Nama supplier"></div><div class="field"><label>Keterangan</label><input id="poNote" value="${esc(po.note||'')}"></div></div><div class="sub-card"><div class="sub-card-head"><b>Detail Material PO</b><button type="button" class="btn small primary" onclick="addPoLine()">＋ Tambah Item</button></div><div class="table-wrap"><table class="mini-table"><thead><tr><th style="min-width:280px">Material *</th><th>Qty Order *</th><th>Keterangan</th><th></th></tr></thead><tbody>${draftPoLines.map(l=>`<tr><td><select id="pol_item_${l.id}" style="min-width:260px"><option value="">Pilih material...</option>${db.items.map(it=>`<option value="${it.id}" ${it.id===l.itemId?'selected':''}>${esc(it.code)} - ${esc(it.name)}</option>`).join('')}</select></td><td><input id="pol_qty_${l.id}" type="number" min="0.000001" step="any" value="${num(l.qty)}"></td><td><input id="pol_note_${l.id}" value="${esc(l.note||'')}"></td><td><button class="btn small danger" onclick="removePoLine('${l.id}')">×</button></td></tr>`).join('')}</tbody></table></div></div>`;
+ openModal(poId?'Edit Purchase Order':'Buat Purchase Order',body,'Simpan PO',()=>savePurchaseOrder(poId),{wide:true});
+}
+function syncPoLines(){draftPoLines=draftPoLines.map(l=>({...l,itemId:document.getElementById('pol_item_'+l.id)?.value||l.itemId,qty:num(document.getElementById('pol_qty_'+l.id)?.value??l.qty),note:document.getElementById('pol_note_'+l.id)?.value??l.note}));}
+function addPoLine(){syncPoLines();draftPoLines.push(blankPoLine());openPurchaseOrderDraftRefresh();}
+function removePoLine(lineId){syncPoLines();if(draftPoLines.length<=1)return toast('Minimal satu item PO');draftPoLines=draftPoLines.filter(l=>l.id!==lineId);openPurchaseOrderDraftRefresh();}
+function openPurchaseOrderDraftRefresh(){const vals={number:document.getElementById('poNumber')?.value||'',date:document.getElementById('poDate')?.value||'',supplier:document.getElementById('poSupplier')?.value||'',note:document.getElementById('poNote')?.value||''};const current=draftPoLines.map(l=>({...l}));const body=`<div class="form-grid" style="margin-bottom:12px"><div class="field"><label>No. Purchase Order *</label><input id="poNumber" value="${esc(vals.number)}"></div><div class="field"><label>Tanggal *</label><input id="poDate" type="date" value="${esc(vals.date)}"></div><div class="field"><label>Supplier *</label><input id="poSupplier" value="${esc(vals.supplier)}"></div><div class="field"><label>Keterangan</label><input id="poNote" value="${esc(vals.note)}"></div></div><div class="sub-card"><div class="sub-card-head"><b>Detail Material PO</b><button type="button" class="btn small primary" onclick="addPoLine()">＋ Tambah Item</button></div><div class="table-wrap"><table class="mini-table"><thead><tr><th style="min-width:280px">Material *</th><th>Qty Order *</th><th>Keterangan</th><th></th></tr></thead><tbody>${current.map(l=>`<tr><td><select id="pol_item_${l.id}" style="min-width:260px"><option value="">Pilih material...</option>${db.items.map(it=>`<option value="${it.id}" ${it.id===l.itemId?'selected':''}>${esc(it.code)} - ${esc(it.name)}</option>`).join('')}</select></td><td><input id="pol_qty_${l.id}" type="number" min="0.000001" step="any" value="${num(l.qty)}"></td><td><input id="pol_note_${l.id}" value="${esc(l.note||'')}"></td><td><button class="btn small danger" onclick="removePoLine('${l.id}')">×</button></td></tr>`).join('')}</tbody></table></div></div>`;
+ openModal('Buat Purchase Order',body,'Simpan PO',()=>savePurchaseOrder(currentPoEditId),{wide:true});}
+function savePurchaseOrder(poId){syncPoLines();const number=document.getElementById('poNumber')?.value.trim(),date=document.getElementById('poDate')?.value,supplier=document.getElementById('poSupplier')?.value.trim();const lines=draftPoLines.filter(l=>l.itemId&&l.qty>0);if(!number||!date||!supplier)return toast('No. PO, tanggal, dan supplier wajib diisi');if(!lines.length)return toast('Isi minimal satu material dengan Qty Order lebih dari 0');if((db.purchaseOrders||[]).some(p=>p.number.toLowerCase()===number.toLowerCase()&&p.id!==poId))return toast('Nomor PO sudah digunakan');const obj={id:poId||id('PO'),number,date,supplier,note:document.getElementById('poNote')?.value.trim()||'',lines:lines.map(l=>({id:l.id,itemId:l.itemId,qty:num(l.qty),note:l.note||''}))};db.purchaseOrders=db.purchaseOrders||[];if(poId)db.purchaseOrders=db.purchaseOrders.map(p=>p.id===poId?obj:p);else db.purchaseOrders.push(obj);closeModal();saveDB();toast('Purchase Order berhasil disimpan');}
+function viewPurchaseOrder(poId){const po=db.purchaseOrders.find(p=>p.id===poId);if(!po)return;const lines=po.lines||[];const body=`<div class="settings-note"><b>${esc(po.number)}</b> · ${esc(po.date)} · Supplier: <b>${esc(po.supplier)}</b> · Status: ${poStatusPill(poStatus(po))}<div style="margin-top:8px"><b>Keterangan PO:</b> ${esc(po.note||'-')}</div></div><div class="table-wrap" style="margin-top:12px"><table><thead><tr><th>Material</th><th class="num">Qty Order</th><th class="num">Qty Diterima</th><th class="num">Sisa / BLC</th><th>Satuan</th><th>Keterangan</th></tr></thead><tbody>${lines.map(l=>{const it=itemObj(l.itemId),rec=poReceivedQty(po,l),blc=num(l.qty)-rec;const blcCell=blc<-1e-7?`<span style="color:var(--blue)">+${fmt(Math.abs(blc))} (Lebih)</span>`:fmt(blc);return `<tr><td>${esc(it?.code||'-')} - ${esc(it?.name||'Material tidak ditemukan')}</td><td class="num">${fmt(l.qty)}</td><td class="num">${fmt(rec)}</td><td class="num"><b>${blcCell}</b></td><td>${esc(it?.unit||'-')}</td><td>${esc(l.note||'-')}</td></tr>`}).join('')}</tbody></table></div>`;openModal('Detail Purchase Order',body,'Tutup',closeModal,{wide:true,hideCancel:true});}
+function deletePurchaseOrder(poId){const po=db.purchaseOrders.find(p=>p.id===poId);if(!po)return;if(db.transactions.some(t=>t.type==='IN'&&t.poId===poId))return toast('PO tidak dapat dihapus karena sudah memiliki penerimaan barang');if(confirm(`Hapus PO ${po.number}?`)){db.purchaseOrders=db.purchaseOrders.filter(p=>p.id!==poId);saveDB();toast('PO dihapus');}}
+function poLineComboOptions(){
+  const opts=[{value:'',label:'Tanpa PO / penerimaan umum',sub:'Input penerimaan stok bebas tanpa referensi PO',searchText:'tanpa po penerimaan umum'}];
+  (db.purchaseOrders||[]).forEach(po=>{
+    (po.lines||[]).forEach(l=>{
+      const it=itemObj(l.itemId);
+      const rec=poReceivedQty(po,l);
+      const blc=num(l.qty)-rec;
+      const blcLabel=blc<-1e-7?`Lebih +${fmt(Math.abs(blc))}`:`Sisa ${fmt(blc)}`;
+      opts.push({
+        value:`${po.id}::${l.id}`,
+        label:`${po.number} · ${it?.code||''} ${it?.name||itemName(l.itemId)} (${blcLabel})`,
+        sub:`Supplier: ${po.supplier||'-'} · Order: ${fmt(l.qty)} · Diterima: ${fmt(rec)} ${it?.unit||''}`,
+        searchText:`${po.number} ${po.supplier||''} ${it?.code||''} ${it?.name||itemName(l.itemId)}`
+      });
+    });
+  });
+  return opts;
+}
+function onMultiInPoLineChange(tempId,value){
+  const row=draftMultiIn.find(r=>r.tempId===tempId);
+  if(!row)return;
+  const [poId,lineId]=String(value||'').split('::');
+  row.poId=poId||'';
+  row.poLineId=lineId||'';
+  if(poId&&lineId){
+    const po=db.purchaseOrders.find(p=>p.id===poId),ln=po?.lines.find(l=>l.id===lineId);
+    if(ln){
+      row.itemId=ln.itemId;
+      const combo='in_combo_'+tempId;
+      setComboValue(combo,ln.itemId,true);
+      const remain=Math.max(0,num(ln.qty)-poReceivedQty(po,ln));
+      const q=document.getElementById('in_qty_'+tempId);
+      if(q){
+        q.removeAttribute('max');
+        q.placeholder=remain>0?'Sisa PO '+fmt(remain):'Bisa melebihi PO';
+        if(!num(q.value) && remain>0) q.value=remain;
+      }
+    }
+  }
 }
 
 function buyersView(){const sortedBuyers=[...db.buyers].sort((a,b)=>String(a.name||a.code||'').localeCompare(String(b.name||b.code||''),'id',{sensitivity:'base'}));return `<div class="master-page">`+head('Master Buyer','Kelola daftar nama buyer untuk item & SPK',`<button class="btn primary" onclick="openBuyer()">＋ Tambah Buyer</button>`)+`<section class="panel"><div class="table-wrap"><table id="buyerTable" data-paginate="15"><thead><tr><th>Nama Buyer</th><th>Keterangan</th><th>Aksi</th></tr></thead><tbody>${sortedBuyers.map(x=>`<tr><td><b>${esc(x.name||x.code||'-')}</b></td><td>${esc(x.note)}</td><td><button class="btn small" onclick="openBuyer('${x.id}')">Edit</button> <button class="btn small danger" onclick="del('buyers','${x.id}')">Hapus</button></td></tr>`).join('')||'<tr><td colspan="3" class="empty">Belum ada Buyer</td></tr>'}</tbody></table></div></section></div>`}
@@ -6386,11 +6502,11 @@ function transactionView(type){
    ? `<button class="btn" onclick="downloadTrxImportTemplate('IN')">↓ Template Excel</button><button class="btn success" onclick="openTrxExcelImport('IN')">↑ Import Excel</button><button class="btn primary" onclick="openMultiReceivingModal()">＋ Multi Input Penerimaan</button>`
    : `<button class="btn" onclick="downloadTrxImportTemplate('OUT')">↓ Template Excel</button><button class="btn success" onclick="openTrxExcelImport('OUT')">↑ Import Excel</button><button class="btn success" onclick="openIssueBySpkModal()">✂ Pengeluaran Berdasarkan SPK</button><button class="btn primary" onclick="openIssuePerItemModal()">＋ Multi Input Pengeluaran</button>`;
 
- return `<div class="transaction-page">`+head(
-   incoming?'Barang Masuk':'Barang Keluar',
-   incoming?'Catat penerimaan material dari supplier / makloon secara multi-item':'Catat pengeluaran material berdasarkan SPK produksi atau per item',
-   headBtns
- )+`<section class="panel"><div class="toolbar"><input placeholder="Cari nomor / kode / nama / style / warna..." oninput="filterTable('transTable',this.value)"><input type="date" id="dateFilter" onchange="filterDate('transTable',this.value)"></div><div class="table-wrap"><table id="transTable" data-paginate="15"><thead><tr><th>Tanggal</th><th>No. Transaksi</th><th>Kode Barang</th><th>Nama Barang</th><th>Buyer</th><th class="num">Qty</th><th>Satuan</th><th>Gudang/Rack</th><th>Keterangan</th><th>Aksi</th></tr></thead><tbody>${arr.map(t=>{const resolvedId=resolveTrxItemId(t);const it=itemObj(resolvedId);return `<tr><td>${esc(t.date)}</td><td>${esc(t.number)}</td><td>${esc(it?.code||t.itemCode||'-')}</td><td>${esc(it?.name||itemName(resolvedId))}</td><td>${esc(buyerName(t.buyerId||it?.buyerId))}</td><td class="num">${fmt(t.qty)}</td><td>${esc(t.unit||it?.unit||'-')}</td><td>${esc(locName(t.locId||it?.locId))}</td><td>${esc(t.note)}</td><td><button class="btn small" onclick="openEditTransaction('${t.id}')">Edit</button> <button class="btn small danger" onclick="deleteTransaction('${t.id}')">Hapus</button></td></tr>`}).join('')||'<tr><td colspan="10" class="empty">Belum ada transaksi</td></tr>'}</tbody></table></div></section></div>`;
+return `<div class="transaction-page">`+head(
+  incoming?'Barang Masuk':'Barang Keluar',
+  incoming?'Catat penerimaan material dari supplier / makloon secara multi-item':'Catat pengeluaran material berdasarkan SPK produksi atau per item',
+  headBtns
+)+`<section class="panel"><div class="toolbar"><input placeholder="Cari nomor / kode / nama / style / warna..." oninput="filterTable('transTable',this.value)"><input type="date" id="dateFilter" onchange="filterDate('transTable',this.value)"></div><div class="table-wrap"><table id="transTable" data-paginate="15"><thead><tr><th>Tanggal</th><th>No. Transaksi</th><th>Kode Barang</th><th>Nama Barang</th><th>Buyer</th><th class="num">Qty</th><th>Satuan</th><th>Gudang/Rack</th><th>Keterangan</th><th>Aksi</th></tr></thead><tbody>${arr.map(t=>{const resolvedId=resolveTrxItemId(t);const it=itemObj(resolvedId);return `<tr><td>${esc(t.date)}</td><td>${esc(t.number)}</td><td>${esc(it?.code||t.itemCode||'-')}</td><td>${esc(it?.name||itemName(resolvedId))}</td><td>${esc(buyerName(t.buyerId||it?.buyerId))}</td><td class="num">${fmt(t.qty)}</td><td>${esc(t.unit||it?.unit||'-')}</td><td>${esc(locName(t.locId||it?.locId))}</td><td>${esc(t.note)}</td><td><button class="btn small" onclick="openEditTransaction('${t.id}')">Edit</button> <button class="btn small danger" onclick="deleteTransaction('${t.id}')">Hapus</button></td></tr>`}).join('')||'<tr><td colspan="10" class="empty">Belum ada transaksi</td></tr>'}</tbody></table></div></section></div>`;
 }
 
 function transactionTable(arr){return `<div class="table-wrap"><table><thead><tr><th>Tanggal</th><th>Jenis</th><th>No. Transaksi</th><th>Barang</th><th class="num">Qty</th><th>Satuan</th></tr></thead><tbody>${arr.map(t=>{const resolvedId=resolveTrxItemId(t);const jenisLabel=t.type==='IN'?'MASUK':t.type==='MOVE'?'PINDAH RACK':'KELUAR';const jenisCls=t.type==='IN'?'ok':t.type==='MOVE'?'info':'warn';return `<tr><td>${esc(t.date)}</td><td><span class="pill ${jenisCls}">${jenisLabel}</span></td><td>${esc(t.number)}</td><td>${esc(itemName(resolvedId))}</td><td class="num">${fmt(t.qty)}</td><td>${esc(t.unit||itemObj(resolvedId)?.unit||'-')}</td></tr>`}).join('')||'<tr><td colspan="6" class="empty">Belum ada transaksi</td></tr>'}</tbody></table></div>`}
@@ -8234,7 +8350,7 @@ function clearData(){if(confirm('PERINGATAN: seluruh data WMS di browser ini aka
       ? parsed.cuttingRequests.map(normalizeCuttingReq)
       : [];
     const warehouseCapacities = (parsed.warehouseCapacities && typeof parsed.warehouseCapacities === "object" && !Array.isArray(parsed.warehouseCapacities)) ? parsed.warehouseCapacities : {};
-    const hydrated = { ...blank(), ...parsed, items, locations, spks, cuttingRequests, warehouseCapacities };
+    const hydrated = { ...blank(), ...parsed, items, locations, spks, cuttingRequests, warehouseCapacities, purchaseOrders:Array.isArray(parsed.purchaseOrders)?parsed.purchaseOrders:[] };
     hydrated.transactions = normalizeTransactionsByItemCode(hydrated.transactions, hydrated.items);
     return hydrated;
   }
