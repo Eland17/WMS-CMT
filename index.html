@@ -4410,7 +4410,7 @@ function exportSpkCsv(spkId){
   if(!s) return;
   const mon=getSpkFulfillmentSummary(s);
   const rows=[
-    ['No SPK','No PO','Style','Buyer','Status SPK','Status Pengambilan','Warna','Size','Qty Order','Kode Item','Nama Item','Mode Butuh','Consumption','Allowance (%)','Total Butuh','Satuan','Keterangan'],
+    ['No SPK','No PO','Style','Buyer','Status SPK','Status Pengambilan','Warna','Size','Qty Target','Kode Item','Nama Item','Mode Butuh','Consumption','Allowance (%)','Total Butuh','Satuan','Keterangan'],
     ...(s.boms||[]).map(b=>{
       const it=itemObj(b.itemId);
       const qOrd=getBomTargetQty(s,b.colorId,b.sizeName);
@@ -4611,7 +4611,7 @@ function printSpkSheet(spkId){
         <th class="num" style="width:32px">#</th>
         <th>Warna</th>
         <th>Size</th>
-        <th class="num">Qty Order</th>
+        <th class="num">Qty Target</th>
         <th>Kode Item</th>
         <th>Nama Material / Aksesoris</th>
         <th class="num">Cons / Pcs</th>
@@ -7376,8 +7376,23 @@ function openLocation(lid=''){let x=db.locations.find(i=>i.id===lid)||{name:'',r
 
 /* ==================== MULTI INPUT BARANG KELUAR PER ITEM ==================== */
 let draftMultiOut=[];
+function multiOutAvailableLocations(itemId){
+  if(!itemId) return [];
+  const rows=ensureStockCache().rackRowsById.get(itemObj(itemId)?.id||itemId)||[];
+  return rows.filter(x=>Number(x.qty)>1e-9 && db.locations.some(l=>l.id===x.locId))
+    .map(x=>({locId:x.locId,qty:Number(x.qty)}));
+}
+function multiOutLocationOptions(itemId,selected=''){
+  const rows=multiOutAvailableLocations(itemId);
+  const valid=rows.some(x=>x.locId===selected);
+  const chosen=valid?selected:(rows.length===1?rows[0].locId:(rows[0]?.locId||''));
+  return {chosen,html:`<option value="">- Pilih rak item -</option>`+rows.map(x=>{
+    const l=db.locations.find(z=>z.id===x.locId);
+    return `<option value="${l.id}" ${l.id===chosen?'selected':''}>${esc(l.name)} / ${esc(l.rack)} · Stok ${fmt(x.qty)}</option>`;
+  }).join('')};
+}
 function makeBlankOutRow(){
-  return {tempId:id('OUTROW'),itemId:'',buyerId:'',locId:db.locations[0]?.id||'',qty:0,note:''};
+  return {tempId:id('OUTROW'),itemId:'',buyerId:'',locId:'',qty:0,note:''};
 }
 function openTransaction(type){
   if(type==='IN') return openMultiReceivingModal();
@@ -7414,13 +7429,23 @@ function removeMultiOutRow(tempId){
 function multiOutItemChanged(tempId,itemId){
   const row=draftMultiOut.find(r=>r.tempId===tempId);
   const it=itemObj(itemId);
-  if(row){row.itemId=itemId;if(it){row.buyerId=it.buyerId||'';row.locId=resolveLocId(it.locId||row.locId||'');}}
+  if(row){
+    row.itemId=itemId;
+    row.buyerId=it?.buyerId||'';
+    const locData=multiOutLocationOptions(itemId,row.locId);
+    row.locId=locData.chosen;
+  }
   const unitEl=document.getElementById('out_unit_'+tempId);
   const buyerEl=document.getElementById('out_buyer_'+tempId);
   const locEl=document.getElementById('out_loc_'+tempId);
   if(unitEl) unitEl.textContent=it?.unit||'-';
   if(buyerEl) buyerEl.value=buyerName(it?.buyerId||'');
-  if(locEl && it?.locId) locEl.value=resolveLocId(it.locId);
+  if(locEl){
+    const locData=multiOutLocationOptions(itemId,row?.locId||'');
+    locEl.innerHTML=locData.html;
+    locEl.value=locData.chosen;
+    if(row) row.locId=locData.chosen;
+  }
   if(it){
     const spkId=document.getElementById('outSpkRef')?.value;
     const spk=db.spks.find(x=>x.id===spkId);
@@ -7447,6 +7472,7 @@ function renderMultiIssueModal(presetDate=null,presetNum=null,presetSpk=null){
   const numVal=presetNum??document.getElementById('outNumber')?.value??'';
   const spkVal=presetSpk??document.getElementById('outSpkRef')?.value??'';
   const activeSpks=db.spks.filter(s=>String(s.status||'').toUpperCase()!=='SELESAI');
+  draftMultiOut.forEach(r=>{ if(r.itemId) r.locId=multiOutLocationOptions(r.itemId,r.locId).chosen; });
   const body=`
   <div class="form-grid" style="margin-bottom:10px">
     <div class="field"><label>Tanggal Keluar *</label><input id="outDate" type="date" value="${esc(dateVal)}"></div>
@@ -7485,7 +7511,7 @@ function renderMultiIssueModal(presetDate=null,presetNum=null,presetSpk=null){
               <td><b>${idx+1}</b></td>
               <td><div id="out_combo_${r.tempId}"></div></td>
               <td><input id="out_buyer_${r.tempId}" value="${esc(buyerName(it?.buyerId||r.buyerId||''))}" readonly tabindex="-1" style="width:125px;background:#f8fafc"></td>
-              <td><select id="out_loc_${r.tempId}" style="width:auto;max-width:180px">${locOptions(r.locId)}</select></td>
+              <td><select id="out_loc_${r.tempId}" style="width:auto;max-width:220px">${multiOutLocationOptions(r.itemId,r.locId).html}</select></td>
               <td><input id="out_qty_${r.tempId}" type="number" min="0" step="any" value="${num(r.qty)}"></td>
               <td id="out_unit_${r.tempId}">${esc(it?.unit||'-')}</td>
               <td><input id="out_note_${r.tempId}" value="${esc(r.note||'')}" placeholder="Style / warna / tujuan..." style="width:190px;max-width:190px"></td>
@@ -7522,6 +7548,15 @@ function saveMultiIssueModal(){
     if(!it) return toast('Ada item barang yang tidak valid. Periksa kembali pilihan barang.');
     const stock=stockOf(itemId);
     if(stock<total-1e-6) return toast(`Stok ${it.code} tidak mencukupi. Total keluar: ${fmt(total)}, stok tersedia: ${fmt(stock)}`);
+  }
+  const rackTotals={};
+  validRows.forEach(r=>{const k=r.itemId+'::'+(resolveLocId(r.locId)||'');rackTotals[k]=(rackTotals[k]||0)+num(r.qty);});
+  for(const [key,total] of Object.entries(rackTotals)){
+    const [itemId,locId]=key.split('::');
+    const it=itemObj(itemId);
+    const available=multiOutAvailableLocations(itemId).find(x=>x.locId===locId)?.qty||0;
+    if(!locId) return toast(`Pilih Gudang / Rack untuk item ${it?.code||''}. Rak hanya menampilkan lokasi yang memiliki stok item tersebut.`);
+    if(available<total-1e-6) return toast(`Stok item ${it?.code||''} di rak terpilih tidak mencukupi. Qty keluar: ${fmt(total)}, stok rak: ${fmt(available)}`);
   }
   const now=Date.now();
   validRows.forEach((r,i)=>{
@@ -8219,7 +8254,7 @@ const paginationSizes={};
 function paginateVisibleTables(){document.querySelectorAll('table[data-paginate]').forEach(t=>paginateTable(t.id||'',paginationPages[t.id||'']||1));}
 function changePageSize(tableId,newSize){const s=Math.max(5,Number(newSize)||15);paginationSizes[tableId]=s;paginateTable(tableId,1);}
 function paginateTable(tableId,page){const table=tableId?document.getElementById(tableId):null;if(!table)return;const rows=[...table.querySelectorAll('tbody tr')];const valid=rows.filter(r=>!r.querySelector('.empty'));const matched=valid.filter(r=>r.dataset.match!=='false');const size=paginationSizes[tableId]||Number(table.dataset.paginate)||15;const total=Math.max(1,Math.ceil(matched.length/size));let current=page||paginationPages[tableId]||1;current=Math.min(Math.max(1,current),total);paginationPages[tableId]=current;rows.forEach(r=>r.style.display='none');if(!valid.length)rows.filter(r=>r.querySelector('.empty')).forEach(r=>r.style.display='');matched.slice((current-1)*size,current*size).forEach(r=>r.style.display='');let pager=table.closest('.table-wrap')?.nextElementSibling;if(!pager||!pager.classList.contains('pagination')){pager=document.createElement('div');pager.className='pagination';table.closest('.table-wrap')?.insertAdjacentElement('afterend',pager)}if(!matched.length){pager.innerHTML='<span class="page-info">Menampilkan 0 item</span>';return}let start=(current-1)*size+1,end=Math.min(current*size,matched.length);let html=`<span class="page-info">Menampilkan ${start}–${end} dari ${matched.length} item</span><label style="display:inline-flex;align-items:center;gap:4px">Baris/hal: <select onchange="changePageSize('${tableId}',this.value)" style="border:1px solid #d5deea;border-radius:6px;padding:3px 6px;font:inherit;color:#334155;background:#fff"><option value="10" ${size===10?'selected':''}>10</option><option value="15" ${size===15?'selected':''}>15</option><option value="50" ${size===50?'selected':''}>50</option><option value="100" ${size===100?'selected':''}>100</option></select></label><button ${current===1?'disabled':''} onclick="paginateTable('${tableId}',${current-1})">‹</button>`;for(let n=Math.max(1,current-2);n<=Math.min(total,current+2);n++)html+=`<button class="${n===current?'active':''}" onclick="paginateTable('${tableId}',${n})">${n}</button>`;html+=`<button ${current===total?'disabled':''} onclick="paginateTable('${tableId}',${current+1})">›</button>`;pager.innerHTML=html;if(tableId==='cardTable'&&typeof updateStockCardSelectedCount==='function')updateStockCardSelectedCount();}
-function exportCSV(type){let rows=[],name='wms-export.csv';if(type==='stock'){rows=[['Kode Barang','Buyer','Nama Barang','Satuan','Stok','Gudang & Rak (Qty)','Minimum'],...db.items.map(x=>{const rSummary=rackStockMapOf(x.id).filter(r=>r.qty>0).map(r=>`${r.warehouse} · ${r.rack}: ${r.qty} ${x.unit}`).join(' | ');return [x.code,buyerName(x.buyerId),x.name,x.unit,stockOf(x.id),rSummary,x.min]})];name='laporan-stok.csv'}else if(type==='items'){rows=[['Kode','Nama','Buyer','Satuan','Minimum'],...db.items.map(x=>[x.code,x.name,buyerName(x.buyerId),x.unit,x.min])];name='master-barang.csv'}else if(type==='spks'){rows=[['No SPK','No PO','Style','Buyer','Status SPK','Status Pengambilan','Warna','Size','Qty Order','Kode Item','Nama Item','Mode Butuh','Consumption','Allowance (%)','Total Butuh','Satuan']];db.spks.forEach(s=>{const mon=getSpkFulfillmentSummary(s);(s.boms||[]).forEach(b=>{const it=itemObj(b.itemId);const qOrd=getBomTargetQty(s,b.colorId,b.sizeName);const mode=b.reqMode==='MANUAL'?'MANUAL':'AUTO';rows.push([s.spkNo,s.poNo,s.style,buyerName(s.buyerId),s.status,mon.label,getSpkColorName(s,b.colorId),getSpkSizeLabel(b.sizeName),qOrd,it?.code||'',it?.name||'',mode,b.cons,b.allowance,Number(calcBomReq(qOrd,b.cons,b.allowance,b).toFixed(4)),it?.unit||''])})});name='rekap-spk-bom.csv'}else{rows=[['Tanggal','Jenis','Nomor','Kode Barang','Nama Barang','Qty','Satuan','Keterangan'],...db.transactions.map(t=>{const resolvedId=resolveTrxItemId(t);const it=itemObj(resolvedId);return [t.date,t.type,t.number,it?.code||t.itemCode||'',it?.name||itemName(resolvedId),t.qty,t.unit||it?.unit||'',t.note]})];name='transaksi-wms.csv'}let csv=rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';')).join('\r\n');download(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}),name)}
+function exportCSV(type){let rows=[],name='wms-export.csv';if(type==='stock'){rows=[['Kode Barang','Buyer','Nama Barang','Satuan','Stok','Gudang & Rak (Qty)','Minimum'],...db.items.map(x=>{const rSummary=rackStockMapOf(x.id).filter(r=>r.qty>0).map(r=>`${r.warehouse} · ${r.rack}: ${r.qty} ${x.unit}`).join(' | ');return [x.code,buyerName(x.buyerId),x.name,x.unit,stockOf(x.id),rSummary,x.min]})];name='laporan-stok.csv'}else if(type==='items'){rows=[['Kode','Nama','Buyer','Satuan','Minimum'],...db.items.map(x=>[x.code,x.name,buyerName(x.buyerId),x.unit,x.min])];name='master-barang.csv'}else if(type==='spks'){rows=[['No SPK','No PO','Style','Buyer','Status SPK','Status Pengambilan','Warna','Size','Qty Target','Kode Item','Nama Item','Mode Butuh','Consumption','Allowance (%)','Total Butuh','Satuan']];db.spks.forEach(s=>{const mon=getSpkFulfillmentSummary(s);(s.boms||[]).forEach(b=>{const it=itemObj(b.itemId);const qOrd=getBomTargetQty(s,b.colorId,b.sizeName);const mode=b.reqMode==='MANUAL'?'MANUAL':'AUTO';rows.push([s.spkNo,s.poNo,s.style,buyerName(s.buyerId),s.status,mon.label,getSpkColorName(s,b.colorId),getSpkSizeLabel(b.sizeName),qOrd,it?.code||'',it?.name||'',mode,b.cons,b.allowance,Number(calcBomReq(qOrd,b.cons,b.allowance,b).toFixed(4)),it?.unit||''])})});name='rekap-spk-bom.csv'}else{rows=[['Tanggal','Jenis','Nomor','Kode Barang','Nama Barang','Qty','Satuan','Keterangan'],...db.transactions.map(t=>{const resolvedId=resolveTrxItemId(t);const it=itemObj(resolvedId);return [t.date,t.type,t.number,it?.code||t.itemCode||'',it?.name||itemName(resolvedId),t.qty,t.unit||it?.unit||'',t.note]})];name='transaksi-wms.csv'}let csv=rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';')).join('\r\n');download(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}),name)}
 function download(blob,name){let a=document.createElement('a'),u=URL.createObjectURL(blob);a.href=u;a.download=name;a.click();URL.revokeObjectURL(u)}
 function backup(){download(new Blob([JSON.stringify(db,null,2)],{type:'application/json'}),'backup-wms-'+new Date().toISOString().slice(0,10)+'.json')}
 function restore(e){let f=e.target.files[0];if(!f)return;let r=new FileReader();r.onload=()=>{try{let x=JSON.parse(r.result);if(!Array.isArray(x.items)||!Array.isArray(x.transactions))throw Error();const items=ensureUniqueItemIds(x.items);const locations=ensureDefaultLocation(x.locations);const spks=Array.isArray(x.spks)?x.spks.map(normalizeSpk):[];const cuttingRequests=Array.isArray(x.cuttingRequests)?x.cuttingRequests.map(normalizeCuttingReq):[];const warehouseCapacities=(x.warehouseCapacities && typeof x.warehouseCapacities==='object' && !Array.isArray(x.warehouseCapacities))?x.warehouseCapacities:{};db={...blank(),...x,items,locations,spks,cuttingRequests,warehouseCapacities};db.transactions=normalizeTransactionsByItemCode(db.transactions,db.items);saveDB();toast('Backup semua data berhasil dipulihkan')}catch(err){toast('File backup tidak valid')}finally{e.target.value=''}};r.readAsText(f)}
