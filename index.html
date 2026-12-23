@@ -4886,6 +4886,26 @@ function refreshModalCalculations(){
   });
 }
 
+
+function getBomAllocationStatus(itemId, requiredQty, excludeSpkId=''){
+  const actual=num(stockOf(itemId));
+  let allocated=0;
+  (db.spks||[]).forEach(spk=>{
+    if(excludeSpkId && spk.id===excludeSpkId) return;
+    (spk.boms||[]).forEach(b=>{
+      if(itemObj(b.itemId)?.id!==itemObj(itemId)?.id) return;
+      const q=getBomTargetQty(spk,b.colorId,b.sizeName);
+      allocated+=calcBomReq(q,b.cons,b.allowance,b);
+    });
+  });
+  const available=actual-allocated;
+  const after=available-num(requiredQty);
+  let label,cls;
+  if(after < -1e-6){label='KURANG';cls='bad'}
+  else if(after > 1e-6){label='LEBIH';cls='ok'}
+  else {label='CUKUP';cls='info'}
+  return {actual,allocated,available,after,label,cls};
+}
 function renderSpkModal(){
   const isEdit=Boolean(draftSpk.id);
   const allSizes=getAllSpkSizes(draftSpk);
@@ -4989,11 +5009,12 @@ function renderSpkModal(){
               <td>
                 <input id="req_${b.id}" class="${isMan?'manual-req':'auto-req'}" type="number" min="0" step="any" value="${reqVal}" ${isMan?'':'readonly title="Mode AUTO (klik MANUAL atau ketik langsung untuk mode manual)"'} oninput="updateDraftBom('${b.id}','manualReq',this.value)" onfocus="if(this.readOnly){updateDraftBom('${b.id}','reqMode','MANUAL');setTimeout(()=>document.getElementById('req_${b.id}')?.focus(),0)}">
               </td>
+              <td id="alloc_${b.id}">${it?(()=>{const a=getBomAllocationStatus(it.id,reqVal,draftSpk.id);return `<div style="font-size:11px;line-height:1.5"><b>Aktual: ${fmt(a.actual)}</b><br>Terikat: ${fmt(a.allocated)}<br>Sisa: ${fmt(a.available)}<br><span class="pill ${a.cls}">${a.label} (${fmt(a.after)})</span></div>`})():'-'}</td>
               <td id="unit_${b.id}">${esc(it?.unit||'-')}</td>
               <td><input placeholder="Keterangan..." value="${esc(b.note||'')}" oninput="updateDraftBom('${b.id}','note',this.value)"></td>
               <td><button type="button" class="btn small danger" onclick="removeDraftBom('${b.id}')">×</button></td>
             </tr>`;
-          }).join('')||'<tr><td colspan="11" class="empty">Belum ada item material. Klik <b>＋ Tambah Item Material</b>.</td></tr>'}
+          }).join('')||'<tr><td colspan="12" class="empty">Belum ada item material. Klik <b>＋ Tambah Item Material</b>.</td></tr>'}
         </tbody>
       </table>
     </div>
@@ -6523,7 +6544,7 @@ function printPurchaseOrderPDF(poId){
  const escP=v=>String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
  const rows=d.lines.map(x=>`<tr><td>${x.no}</td><td>${escP(x.material)}</td><td class="num">${fmt(x.qtyOrder)}</td><td class="num">${fmt(x.qtyReceived)}</td><td class="num ${x.balance>1e-7?'short':x.balance<-1e-7?'over':''}">${x.balance>1e-7?'('+fmt(x.balance)+')':x.balance<-1e-7?'+'+fmt(Math.abs(x.balance)):fmt(0)}</td><td>${escP(x.unit)}</td></tr>`).join('');
  w.document.write(`<!DOCTYPE html><html lang="id"><head><meta charset="UTF-8"><title>Detail PO ${escP(d.po.number)}</title><style>
- @page{size:A4 landscape;margin:12mm}*{box-sizing:border-box}body{font:12px Arial,sans-serif;color:#1f2937;margin:0}h1{font-size:18px;margin:0 0 14px;text-align:center}.meta{width:100%;border-collapse:collapse;margin-bottom:14px}.meta td{padding:5px 7px;border:1px solid #cbd5e1}.meta td:nth-child(odd){font-weight:bold;background:#f1f5f9;width:13%}table.data{width:100%;border-collapse:collapse}th,td{border:1px solid #cbd5e1;padding:7px;text-align:left}th{background:#eef2f7;font-size:10px;text-transform:uppercase}.num{text-align:right;font-variant-numeric:tabular-nums}.short{color:#c62828;font-weight:bold}.over{color:#1565c0;font-weight:bold}tfoot th{background:#f1f5f9}.foot{margin-top:12px;font-size:10px;color:#64748b}@media print{body{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head><body><h1>DETAIL PURCHASE ORDER</h1><table class="meta"><tr><td>No. PO</td><td>${escP(d.po.number)}</td><td>Tanggal</td><td>${escP(d.po.date)}</td></tr><tr><td>Supplier</td><td>${escP(d.po.supplier)}</td><td>Status</td><td>${escP(d.status)}</td></tr><tr><td>Keterangan</td><td colspan="3">${escP(d.po.note||'-')}</td></tr></table><table class="data"><thead><tr><th>No.</th><th>Material</th><th class="num">Qty Order</th><th class="num">Qty Diterima</th><th class="num">Sisa / BLC</th><th>Satuan</th></tr></thead><tbody>${rows}</tbody></table><div class="foot">Dicetak dari WMS Garment CMT</div><script>window.onload=()=>{window.focus();window.print();};<\/script></body></html>`);
+ @page{size:A4 landscape;margin:12mm}*{box-sizing:border-box}body{font:12px Arial,sans-serif;color:#1f2937;margin:0}h1{font-size:18px;margin:0 0 14px;text-align:center}.meta{width:100%;border-collapse:collapse;margin-bottom:14px}.meta td{padding:5px 7px;border:1px solid #cbd5e1}.meta td:nth-child(odd){font-weight:bold;background:#f1f5f9;width:13%}table.data{width:100%;border-collapse:collapse}.data th:first-child,.data td:first-child{text-align:center}th,td{border:1px solid #cbd5e1;padding:7px;text-align:left}th{background:#eef2f7;font-size:10px;text-transform:uppercase}.num{text-align:right;font-variant-numeric:tabular-nums}.short{color:#c62828;font-weight:bold}.over{color:#1565c0;font-weight:bold}tfoot th{background:#f1f5f9}.foot{margin-top:12px;font-size:10px;color:#64748b}@media print{body{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head><body><h1>DETAIL PURCHASE ORDER</h1><table class="meta"><tr><td>No. PO</td><td>${escP(d.po.number)}</td><td>Tanggal</td><td>${escP(d.po.date)}</td></tr><tr><td>Supplier</td><td>${escP(d.po.supplier)}</td><td>Status</td><td>${escP(d.status)}</td></tr><tr><td>Keterangan</td><td colspan="3">${escP(d.po.note||'-')}</td></tr></table><table class="data"><thead><tr><th>No.</th><th>Material</th><th class="num">Qty Order</th><th class="num">Qty Diterima</th><th class="num">Sisa / BLC</th><th>Satuan</th></tr></thead><tbody>${rows}</tbody></table><div class="foot">Dicetak dari WMS Garment CMT</div><script>window.onload=()=>{window.focus();window.print();};<\/script></body></html>`);
  w.document.close();
 }
 function viewPurchaseOrder(poId){
