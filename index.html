@@ -8290,6 +8290,7 @@ function clearData(){if(confirm('PERINGATAN: seluruh data WMS di browser ini aka
     doc,
     getDoc,
     setDoc,
+    writeBatch,
     onSnapshot
   } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
   import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut, createUserWithEmailAndPassword, setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
@@ -8564,31 +8565,40 @@ function clearData(){if(confirm('PERINGATAN: seluruh data WMS di browser ini aka
   }
 
   function pushToFirestore(payload, revision) {
-    // Ketiga dokumen dikirim berurutan dan dipisah: main_data, barang_masuk,
-    // barang_keluar. Dengan demikian transaksi masuk/keluar tidak bercampur.
+    // Serialize writes and commit all three documents atomically. This prevents
+    // partial success (main_data updated while IN/OUT failed).
     writeQueue = writeQueue.then(async () => {
-      try {
-        setDbStatus("Menyimpan data terpisah ke Firebase...", false);
-        const parts = splitFirestorePayload(payload, revision);
-        await Promise.all([
-          setDoc(FS_DOC_REF, parts.mainData),
-          setDoc(FS_IN_REF, parts.masukData),
-          setDoc(FS_OUT_REF, parts.keluarData)
-        ]);
-        const latestLocalRevision = readRevision(LOCAL_REV_KEY);
-        if (revision >= latestLocalRevision) {
-          localStorage.setItem(SYNCED_REV_KEY, String(revision));
-          setDbStatus("Tersimpan lokal & Firebase (Masuk/Keluar terpisah)", true);
-        } else {
-          setDbStatus("Menyinkronkan perubahan terbaru...", false);
+      const parts = splitFirestorePayload(payload, revision);
+      let lastError = null;
+      const maxAttempts = 4;
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        try {
+          if (!navigator.onLine) throw new Error("Browser sedang offline");
+          setDbStatus(attempt === 1 ? "Menyimpan ke Firebase..." : `Mencoba ulang Firebase (${attempt}/${maxAttempts})...`, false);
+          const batch = writeBatch(fsDb);
+          batch.set(FS_DOC_REF, parts.mainData);
+          batch.set(FS_IN_REF, parts.masukData);
+          batch.set(FS_OUT_REF, parts.keluarData);
+          await batch.commit();
+
+          const latestLocalRevision = readRevision(LOCAL_REV_KEY);
+          if (revision >= latestLocalRevision) {
+            localStorage.setItem(SYNCED_REV_KEY, String(revision));
+            setDbStatus("Tersimpan di perangkat & Firebase", true);
+          } else {
+            setDbStatus("Firebase tersimpan · Menyinkronkan perubahan terbaru...", false);
+          }
+          return true;
+        } catch (err) {
+          lastError = err;
+          console.error(`Firestore save attempt ${attempt}/${maxAttempts} failed:`, err);
+          if (attempt < maxAttempts) await new Promise(resolve => setTimeout(resolve, Math.min(1000 * (2 ** (attempt - 1)), 8000)));
         }
-        return true;
-      } catch (err) {
-        console.error("Firestore save error:", err);
-        setDbStatus("Gagal sync Firebase · Data lokal aman", false);
-        toast("Data tersimpan di perangkat, tetapi gagal dikirim ke Firebase. Periksa koneksi/Rules Firestore.");
-        return false;
       }
+      setDbStatus("Belum tersimpan di Firebase · Data lokal aman", false);
+      toast("Firebase belum menerima data. Data tetap tersimpan di perangkat dan akan dicoba ulang otomatis.");
+      scheduleReconnectSync();
+      return false;
     });
     return writeQueue;
   }
