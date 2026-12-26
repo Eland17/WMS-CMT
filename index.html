@@ -7198,7 +7198,7 @@ async function deleteSelectedStockCardTransactions(){
     toast(`${targets.length} transaksi (${activeItem.code}) berhasil dihapus dari perangkat`);
   }
 }
-function opnameView(){return head('Stok Opname','Bandingkan stok sistem dengan hasil hitung fisik',`<button class="btn" onclick="toggleOpnameTempForm()">＋ Form Hitung Sementara</button><button class="btn primary" onclick="openOpname()">＋ Input Hasil Opname</button>`)+`<section class="panel hidden" id="opnameTempPanel"><div class="panel-head"><div><h3>Form Hitung Sementara</h3><small class="muted">Format tabel hitung roll seperti contoh. Data hanya sementara dan tidak mengubah stok / Firestore.</small></div><div class="actions"><button class="btn small" onclick="addOpnameTempRow()">＋ Tambah Baris</button><button class="btn small danger" onclick="clearOpnameTempRows()">Kosongkan</button></div></div><div class="opname-sheet-wrap"><table class="opname-sheet"><colgroup><col><col><col><col><col></colgroup><thead><tr><th colspan="2"><input id="opnameTempLocation" value="" aria-label="Kode lokasi"></th><th colspan="3"><input id="opnameTempCode" value="" aria-label="Kode barang"></th></tr></thead><tbody id="opnameTempBody"></tbody><tfoot><tr><th colspan="2" class="opname-total-label">TOTAL</th><th id="opnameTempRollTotal">0</th><th colspan="2" id="opnameTempMeterTotal">0</th></tr></tfoot></table></div><div class="settings-note" style="margin-top:10px">Isi panjang meter setiap roll pada kotak-kotak angka. Jumlah kotak terisi menjadi total roll, dan seluruh angka dijumlahkan menjadi total meter. Klik Tambah Baris untuk menambah ruang hitung.</div></section><section class="panel"><div class="table-wrap"><table id="opnameTable" data-paginate="15"><thead><tr><th>Tanggal</th><th>Kode Barang</th><th>Nama Barang</th><th class="num">Stok Sistem</th><th class="num">Stok Fisik</th><th class="num">Selisih</th><th>Keterangan</th></tr></thead><tbody>${db.opnames.slice().reverse().map(o=>{const resolvedId=resolveTrxItemId(o);return `<tr><td>${esc(o.date)}</td><td>${esc(itemObj(resolvedId)?.code||'-')}</td><td>${esc(itemName(resolvedId))}</td><td class="num">${fmt(o.system)}</td><td class="num">${fmt(o.physical)}</td><td class="num"><b>${fmt(o.diff)}</b></td><td>${esc(o.note)}</td></tr>`}).join('')||'<tr><td colspan="7" class="empty">Belum ada hasil opname</td></tr>'}</tbody></table></div></section>`}
+function opnameView(){return head('Stok Opname','Hasil opname otomatis menyesuaikan stok barang dan saldo rack',`<button class="btn" onclick="toggleOpnameTempForm()">＋ Form Hitung Sementara</button><button class="btn primary" onclick="openOpname()">＋ Input Hasil Opname</button>`)+`<section class="panel hidden" id="opnameTempPanel"><div class="panel-head"><div><h3>Form Hitung Sementara</h3><small class="muted">Data hanya sementara dan tidak mengubah stok / Firestore.</small></div><div class="actions"><button class="btn small" onclick="addOpnameTempRow()">＋ Tambah Baris</button><button class="btn small danger" onclick="clearOpnameTempRows()">Kosongkan</button></div></div><div class="opname-sheet-wrap"><table class="opname-sheet"><colgroup><col><col><col><col><col></colgroup><thead><tr><th colspan="2"><input id="opnameTempLocation" value="" aria-label="Kode lokasi"></th><th colspan="3"><input id="opnameTempCode" value="" aria-label="Kode barang"></th></tr></thead><tbody id="opnameTempBody"></tbody><tfoot><tr><th colspan="2" class="opname-total-label">TOTAL</th><th id="opnameTempRollTotal">0</th><th colspan="2" id="opnameTempMeterTotal">0</th></tr></tfoot></table></div><div class="settings-note" style="margin-top:10px">Isi panjang meter setiap roll. Form ini hanya untuk perhitungan sementara.</div></section><section class="panel"><div class="table-wrap"><table id="opnameTable" data-paginate="15"><thead><tr><th>Tanggal</th><th>Kode Barang</th><th>Nama Barang</th><th class="num">Stok Sistem</th><th class="num">Stok Fisik</th><th class="num">Selisih</th><th>Keterangan</th><th>Aksi</th></tr></thead><tbody>${db.opnames.slice().reverse().map(o=>{const resolvedId=resolveTrxItemId(o);const it=itemObj(o.itemId||resolvedId);return `<tr><td>${esc(o.date)}</td><td>${esc(it?.code||o.itemCode||'-')}</td><td>${esc(it?.name||o.itemName||'-')}</td><td class="num">${fmt(o.system)}</td><td class="num">${fmt(o.physical)}</td><td class="num"><b>${fmt(o.diff)}</b></td><td>${esc(o.note)}</td><td><button class="btn small" onclick="openEditOpname('${o.id}')">Edit</button> <button class="btn small danger" onclick="deleteOpname('${o.id}')">Hapus</button></td></tr>`}).join('')||'<tr><td colspan="8" class="empty">Belum ada hasil opname</td></tr>'}</tbody></table></div><div class="settings-note">Selisih opname dibuat sebagai transaksi penyesuaian stok agar Stok Barang, Rack, dan Kartu Stok ikut berubah.</div></section>`}
 
 let opnameTempRowSeq=0;
 function toggleOpnameTempForm(){const p=document.getElementById('opnameTempPanel');if(!p)return;p.classList.toggle('hidden');if(!p.classList.contains('hidden')&&!document.querySelector('#opnameTempBody tr')){for(let i=0;i<20;i++)addOpnameTempRow();}}
@@ -7845,72 +7845,87 @@ function onOpnameItemChange(itemId=null){
   sysEl.dataset.rawStock=String(qty);
 }
 
-function openOpname(){
-  opnameLocId='';
+function openEditOpname(opnameId){openOpname(opnameId);}
+function deleteOpname(opnameId){
+  const o=db.opnames.find(x=>String(x.id)===String(opnameId));
+  if(!o)return toast('Hasil opname tidak ditemukan');
+  if(!confirm('Hapus hasil opname ini? Penyesuaian stok yang terkait juga akan dibatalkan.'))return;
+  db.transactions=(db.transactions||[]).filter(t=>t.opnameId!==o.id);
+  db.opnames=db.opnames.filter(x=>x.id!==o.id);
+  saveDB();
+  if(typeof window.flushDBToFirestore==='function')window.flushDBToFirestore();
+  toast('Hasil opname dihapus dan penyesuaian stok dibatalkan');
+}
+function openOpname(opnameId=null){
+  const editingOpname=opnameId?db.opnames.find(x=>String(x.id)===String(opnameId)):null;
+  if(opnameId&&!editingOpname)return toast('Hasil opname tidak ditemukan');
+  opnameLocId=editingOpname?.locId||'';
   stopOpnameCameraScanner(true);
+  const selectedItem=editingOpname?.itemId||'';
+  const selectedLoc=opnameLocId;
+  const oldAdjustment=editingOpname?.adjustmentTrxId||'';
   openModal(
-    'Input Stok Opname',
+    editingOpname?'Edit Hasil Stok Opname':'Input Stok Opname',
     `<div class="form-grid">
       <div class="field wide">
-        <label>Scan Barcode Rack (Scanner USB/Bluetooth atau Kamera)</label>
+        <label>Scan Barcode Rack (opsional)</label>
         <div class="cam-scan-row">
-          <input id="oRackScan" placeholder="Scan barcode Rack atau klik Buka Kamera..." autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault();scanOpnameRack()}">
+          <input id="oRackScan" placeholder="Scan barcode Rack..." autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault();scanOpnameRack()}">
           <button type="button" class="cam-scan-btn" id="oCamToggleBtn" onclick="toggleOpnameCameraScanner()">📷 Buka Kamera</button>
         </div>
-        <small class="muted" id="oRackStatus">Belum ada Rack dipilih. Scan barcode untuk memfilter barang berdasarkan lokasi.</small>
+        <small class="muted" id="oRackStatus">${selectedLoc?'Rack: '+esc(rackCode(selectedLoc)):'Tidak ada rack dipilih. Jika kosong, opname memakai total stok barang.'}</small>
         <div id="oCamBox" class="cam-box hidden">
-          <div class="cam-box-head">
-            <span id="oCamStatusText">Menyiapkan kamera...</span>
-            <div class="cam-box-controls">
-              <select id="oCamDeviceSelect" onchange="switchOpnameCameraDevice(this.value)" title="Pilih Kamera"></select>
-              <button type="button" class="btn small" id="oCamTorchBtn" onclick="toggleOpnameCameraTorch()">⚡ Flash</button>
-              <button type="button" class="btn small danger" onclick="stopOpnameCameraScanner(false)">✕ Tutup</button>
-            </div>
-          </div>
-          <div class="cam-stage">
-            <video id="oCamVideo" playsinline muted autoplay></video>
-            <div class="cam-reticle"></div>
-          </div>
-          <div class="cam-box-foot">
-            <span>Arahkan barcode Rack ke bingkai biru (mendukung Code39, Code128, QR, EAN/UPC)</span>
-            <label class="btn small" style="margin:0;cursor:pointer">🖼 Foto Barcode<input type="file" accept="image/*" capture="environment" hidden onchange="scanOpnameImageFile(event)"></label>
-          </div>
+          <div class="cam-box-head"><span id="oCamStatusText">Menyiapkan kamera...</span><div class="cam-box-controls"><select id="oCamDeviceSelect" onchange="switchOpnameCameraDevice(this.value)"></select><button type="button" class="btn small" id="oCamTorchBtn" onclick="toggleOpnameCameraTorch()">⚡ Flash</button><button type="button" class="btn small danger" onclick="stopOpnameCameraScanner(false)">✕ Tutup</button></div></div>
+          <div class="cam-stage"><video id="oCamVideo" playsinline muted autoplay></video><div class="cam-reticle"></div></div>
+          <div class="cam-box-foot"><span>Arahkan barcode Rack ke bingkai biru</span><label class="btn small" style="margin:0;cursor:pointer">🖼 Foto Barcode<input type="file" accept="image/*" capture="environment" hidden onchange="scanOpnameImageFile(event)"></label></div>
         </div>
       </div>
-      <div class="field"><label>Tanggal</label><input id="oDate" type="date" value="${new Date().toISOString().slice(0,10)}"></div>
+      <div class="field"><label>Tanggal</label><input id="oDate" type="date" value="${esc(editingOpname?.date||new Date().toISOString().slice(0,10))}"></div>
       <div class="field"><label>Barang (Ketik / Dropdown)</label><div id="oItem"></div></div>
       <div class="field"><label>Stok Sistem</label><input id="oSystem" readonly value="0" data-raw-stock="0"></div>
-      <div class="field"><label>Stok Fisik *</label><input id="oPhysical" type="number" step="any" value="0"></div>
-      <div class="field wide"><label>Keterangan</label><input id="oNote"></div>
+      <div class="field"><label>Stok Fisik *</label><input id="oPhysical" type="number" step="any" value="${num(editingOpname?.physical)}"></div>
+      <div class="field wide"><label>Keterangan</label><input id="oNote" value="${esc(editingOpname?.note||'')}"></div>
     </div>`,
-    'Simpan Opname',
+    editingOpname?'Simpan Perubahan':'Simpan Opname',
     ()=>{
-      let item=itemObj(getComboValue('oItem'));
+      const item=itemObj(getComboValue('oItem'));
       if(!item)return toast('Pilih barang');
-      let system=opnameLocId ? getStockInRackForOpname(item.id, opnameLocId) : stockOf(item.id);
-      let physical=num(oPhysical.value),diff=physical-system;
+      const physical=num(document.getElementById('oPhysical')?.value);
+      if(physical<0)return toast('Stok fisik tidak boleh minus');
+      // Batalkan adjustment lama sebelum menghitung saldo sistem terbaru.
+      if(editingOpname){
+        db.transactions=(db.transactions||[]).filter(t=>t.opnameId!==editingOpname.id && t.id!==oldAdjustment);
+        markStockCacheDirty();
+      }
+      const system=opnameLocId?getStockInRackForOpname(item.id,opnameLocId):stockOf(item.id);
+      const diff=Number((physical-system).toFixed(4));
+      const oid=editingOpname?editingOpname.id:id('OPN');
       const rackLabel=opnameLocId?(db.locations.find(l=>l.id===opnameLocId)?.rack||''):'';
-      db.opnames.push({
-        id:id('OPN'),
-        date:oDate.value,
-        itemId:item.id,
-        itemCode:item.code,
-        system,
-        physical,
-        diff,
-        note:(rackLabel?'Rack '+rackLabel+' · ':'')+oNote.value
-      });
-      closeModal();
-      saveDB();
-      toast('Hasil opname tersimpan. Selisih: '+fmt(diff));
+      const note=(rackLabel?'Rack '+rackLabel+' · ':'')+String(document.getElementById('oNote')?.value||'');
+      const record={...(editingOpname||{}),id:oid,date:document.getElementById('oDate').value,itemId:item.id,itemCode:item.code,system,physical,diff,note,locId:opnameLocId||'',adjustmentTrxId:''};
+      if(Math.abs(diff)>1e-9){
+        const trxId=id('TRX');
+        db.transactions.push({id:trxId,type:diff>0?'IN':'OUT',date:record.date,number:'OPNAME-'+oid,itemId:item.id,itemCode:item.code,buyerId:item.buyerId||'',qty:Math.abs(diff),unit:item.unit,locId:opnameLocId||item.locId||db.locations[0]?.id||'',note:'Penyesuaian Stok Opname: '+(note||oid),opnameId:oid,created:Date.now()});
+        record.adjustmentTrxId=trxId;
+      }
+      if(editingOpname){const idx=db.opnames.findIndex(x=>x.id===oid);db.opnames[idx]=record;}else db.opnames.push(record);
+      closeModal();saveDB();
+      if(typeof window.flushDBToFirestore==='function')window.flushDBToFirestore();
+      toast('Stok berhasil disesuaikan. Selisih: '+fmt(diff));
     }
   );
-  mountSearchableCombo('oItem',{
-    options:itemComboOptions(),
-    value:'',
-    placeholder:'Ketik kode / nama barang atau klik panah...',
-    onChange:val=>onOpnameItemChange(val)
-  });
+  mountSearchableCombo('oItem',{options:itemComboOptions(),value:selectedItem,placeholder:'Ketik kode / nama barang atau klik panah...',onChange:val=>onOpnameItemChange(val)});
+  if(selectedItem){
+    onOpnameItemChange(selectedItem);
+    if(editingOpname){
+      const oldTrx=(db.transactions||[]).find(t=>t.id===oldAdjustment);
+      const signed=oldTrx?(oldTrx.type==='IN'?num(oldTrx.qty):-num(oldTrx.qty)):0;
+      const current=num(document.getElementById('oSystem').dataset.rawStock);
+      const adjusted=current-signed;
+      document.getElementById('oSystem').value=fmt(adjusted);
+      document.getElementById('oSystem').dataset.rawStock=String(adjusted);
+    }
+  }
   document.getElementById('oRackScan')?.focus();
 }
 
